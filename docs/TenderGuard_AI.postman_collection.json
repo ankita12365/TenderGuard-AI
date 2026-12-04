@@ -1,0 +1,188 @@
+{
+  "info": {
+    "_postman_id": "9b12a812-4c28-4e5a-8bc2-a9b0e5fa8123",
+    "name": "TenderGuard AI API Collection — End-Semester Suite",
+    "description": "Comprehensive Postman collection for all TenderGuard AI endpoints covering Core, Ingest, Scoring, Detectors, Temporal Collusion, Rigging Simulator, Risk Propagation, Audit Reports, and Async Tasks.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000/api/v1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/health", "host": ["{{base_url}}"], "path": ["health"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tenders & Scoring",
+      "item": [
+        {
+          "name": "List Tenders",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/tenders?skip=0&limit=50", "host": ["{{base_url}}"], "path": ["tenders"] }
+          }
+        },
+        {
+          "name": "Get Tender Detail",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/tenders/502", "host": ["{{base_url}}"], "path": ["tenders", "502"] }
+          }
+        },
+        {
+          "name": "Run Risk Score on Tender",
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{base_url}}/score/502", "host": ["{{base_url}}"], "path": ["score", "502"] }
+          }
+        },
+        {
+          "name": "Get Tender Risk Explanation with Counterfactuals",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/tenders/502/risk", "host": ["{{base_url}}"], "path": ["tenders", "502", "risk"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Temporal Collusion Graph (Part 2)",
+      "item": [
+        {
+          "name": "Get Collusion Timeline Snapshots",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/analytics/collusion/snapshots?num_quarters=8", "host": ["{{base_url}}"], "path": ["analytics", "collusion", "snapshots"] }
+          }
+        },
+        {
+          "name": "Get Emerging Cartel Pairs (Drift)",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/analytics/collusion/emergence", "host": ["{{base_url}}"], "path": ["analytics", "collusion", "emergence"] }
+          }
+        },
+        {
+          "name": "Recompute Collusion Graph Embeddings",
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{base_url}}/analytics/collusion/recompute", "host": ["{{base_url}}"], "path": ["analytics", "collusion", "recompute"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Synthetic Bid-Rigging Simulator (Part 5)",
+      "item": [
+        {
+          "name": "Run Simulator Scenario",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pattern_type\": \"rotation\",\n  \"num_vendors\": 4,\n  \"num_tenders\": 10,\n  \"noise_level\": 0.10\n}"
+            },
+            "url": { "raw": "{{base_url}}/analytics/simulator/run", "host": ["{{base_url}}"], "path": ["analytics", "simulator", "run"] }
+          }
+        },
+        {
+          "name": "Get Noise Benchmarks",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/analytics/simulator/benchmarks?pattern_type=rotation", "host": ["{{base_url}}"], "path": ["analytics", "simulator", "benchmarks"] }
+          }
+        },
+        {
+          "name": "Clear Simulated Data",
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{base_url}}/analytics/simulator/clear", "host": ["{{base_url}}"], "path": ["analytics", "simulator", "clear"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cross-Department Risk Propagation (Part 6)",
+      "item": [
+        {
+          "name": "Get Cross-Department Risk Contagion",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/analytics/propagation/cross-department-risk", "host": ["{{base_url}}"], "path": ["analytics", "propagation", "cross-department-risk"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Automated Audit Reports (Part 7)",
+      "item": [
+        {
+          "name": "List Generated Audit Reports",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/reports/", "host": ["{{base_url}}"], "path": ["reports", ""] }
+          }
+        },
+        {
+          "name": "Generate Tender PDF Audit Report",
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{base_url}}/reports/tender/502", "host": ["{{base_url}}"], "path": ["reports", "tender", "502"] }
+          }
+        },
+        {
+          "name": "Verify Report Hash-Chain Integrity",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/reports/verify/TG-REP-502-SEED", "host": ["{{base_url}}"], "path": ["reports", "verify", "TG-REP-502-SEED"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Async Task Tracking (Part 8)",
+      "item": [
+        {
+          "name": "Get Task Status",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/tasks/sample-task-id", "host": ["{{base_url}}"], "path": ["tasks", "sample-task-id"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model Config & Analytics",
+      "item": [
+        {
+          "name": "Get Analytics Summary",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/analytics/summary", "host": ["{{base_url}}"], "path": ["analytics", "summary"] }
+          }
+        },
+        {
+          "name": "Get Model Evaluation Metadata",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/analytics/model-metadata", "host": ["{{base_url}}"], "path": ["analytics", "model-metadata"] }
+          }
+        }
+      ]
+    }
+  ]
+}

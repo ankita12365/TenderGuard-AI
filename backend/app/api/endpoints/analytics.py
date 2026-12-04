@@ -1,0 +1,331 @@
+"""
+Analytics endpoints — read-only aggregations over existing data.
+
+All endpoints use SQL aggregations — no extra tables needed.
+
+GET /api/v1/analytics/summary
+    Total counts: tenders, vendors, bids, assessments, last-scored timestamp,
+    breakdown of tenders by risk category and status.
+
+GET /api/v1/analytics/trends
+    Average risk score per (department, calendar-month) for the past 12 months.
+    Used for the line chart and heatmap on the Auditor Risk Trends page.
+
+GET /api/v1/analytics/vendor-leaderboard
+    Top N vendors by aggregate risk exposure: for each vendor, sum the
+    composite_score of all tenders they bid on, weighted by is_winner.
+    Returns vendor_id, name, reg_number, total_bids, wins, avg_risk, max_risk.
+
+GET /api/v1/analytics/similar-cases/{tender_id}
+    Up to 3 other assessed tenders in the same category with the closest
+    risk_score (by absolute diff), returned with their explanation summaries.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone, timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+from sqlalchemy import func, text, cast, Integer
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.models.tender          import Tender, TenderCategory
+from app.models.bid             import Bid
+from app.models.vendor          import Vendor
+from app.models.vendor_relationship import VendorRelationship
+from app.models.risk_assessment import RiskAssessment
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+
+# ── Response schemas ──────────────────────────────────────────────────────────
+
+class AnalyticsSummary(BaseModel):
+    total_tenders:     int
+    total_vendors:     int
+    total_bids:        int
+    total_assessments: int
+    last_scored_at:    Optional[str]
+    risk_breakdown:    dict[str, int]   # {"low":N, "medium":N, "high":N, "critical":N}
+    status_breakdown:  dict[str, int]
+    unscored_count:    int
+
+
+class TrendPoint(BaseModel):
+    month:      str      # "2024-01"
+    department: str
+    avg_score:  float
+    count:      int
+
+
+class TrendsResponse(BaseModel):
+    points:      list[TrendPoint]
+    departments: list[str]
+    months:      list[str]
+
+
+class VendorLeaderboardEntry(BaseModel):
+    vendor_id:   int
+    name:        str
+    reg_number:  str
+    total_bids:  int
+    wins:        int
+    avg_risk:    float    # 0–100
+    max_risk:    float    # 0–100
+    departments: list[str]
+
+
+class SimilarCase(BaseModel):
+    tender_id:        int
+    title:            str
+    department:       Optional[str]
+    risk_score:       float           # 0–1
+    risk_category:    str
+    summary_sentence: Optional[str]
+    diff:             float           # abs score diff from the source tender
+
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+
+@router.get("/summary", response_model=AnalyticsSummary)
+def get_summary(db: Session = Depends(get_db)):
+    """System-wide counts and breakdowns."""
+    total_tenders     = db.query(func.count(Tender.id)).scalar() or 0
+    total_vendors     = db.query(func.count(Vendor.id)).scalar() or 0
+    total_bids        = db.query(func.count(Bid.id)).scalar() or 0
+    total_assessments = db.query(func.count(RiskAssessment.id)).scalar() or 0
+
+    last_ra = (db.query(RiskAssessment.generated_at)
+               .order_by(RiskAssessment.id.desc()).first())
+    last_scored_at = last_ra[0].isoformat() if last_ra and last_ra[0] else None
+
+    # Risk breakdown (from Tender.risk_score denorm)
+    risk_breakdown = {"low": 0, "medium": 0, "high": 0, "critical": 0}
+    rows = db.query(Tender.risk_score).filter(Tender.risk_score.isnot(None)).all()
+    for (s,) in rows:
+        v = s * 100
+        if v >= 76:   risk_breakdown["critical"] += 1
+        elif v >= 51: risk_breakdown["high"]     += 1
+        elif v >= 26: risk_breakdown["medium"]   += 1
+        else:         risk_breakdown["low"]      += 1
+
+    status_breakdown: dict[str, int] = {}
+    for (st, cnt) in db.query(Tender.status, func.count(Tender.id)).group_by(Tender.status).all():
+        key = st.value if hasattr(st, "value") else str(st)
+        status_breakdown[key] = cnt
+
+    unscored_count = db.query(func.count(Tender.id)).filter(Tender.risk_score.is_(None)).scalar() or 0
+
+    return AnalyticsSummary(
+        total_tenders     = total_tenders,
+        total_vendors     = total_vendors,
+        total_bids        = total_bids,
+        total_assessments = total_assessments,
+        last_scored_at    = last_scored_at,
+        risk_breakdown    = risk_breakdown,
+        status_breakdown  = status_breakdown,
+        unscored_count    = unscored_count,
+    )
+
+
+@router.get("/trends", response_model=TrendsResponse)
+def get_trends(
+    months: int = Query(12, ge=1, le=36),
+    db:     Session = Depends(get_db),
+):
+    """
+    Average risk score per (department, month) over the last N months.
+    Uses the most recent RiskAssessment per tender.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(days=months * 31)
+
+    # Latest RA per tender
+    subq = (
+        db.query(
+            RiskAssessment.tender_id,
+            func.max(RiskAssessment.id).label("max_id"),
+        )
+        .group_by(RiskAssessment.tender_id)
+        .subquery()
+    )
+
+    rows = (
+        db.query(
+            Tender.department,
+            func.to_char(RiskAssessment.generated_at, "YYYY-MM").label("month"),
+            func.avg(RiskAssessment.risk_score * 100).label("avg_score"),
+            func.count(RiskAssessment.id).label("cnt"),
+        )
+        .join(subq, subq.c.max_id == RiskAssessment.id)
+        .join(Tender, Tender.id == RiskAssessment.tender_id)
+        .filter(RiskAssessment.generated_at >= cutoff)
+        .filter(Tender.department.isnot(None))
+        .group_by(Tender.department, "month")
+        .order_by("month")
+        .all()
+    )
+
+    points: list[TrendPoint] = []
+    depts: set[str] = set()
+    months_set: set[str] = set()
+    for (dept, month, avg, cnt) in rows:
+        if dept:
+            points.append(TrendPoint(
+                month      = month,
+                department = dept,
+                avg_score  = round(float(avg or 0), 2),
+                count      = int(cnt),
+            ))
+            depts.add(dept)
+            months_set.add(month)
+
+    return TrendsResponse(
+        points      = points,
+        departments = sorted(depts),
+        months      = sorted(months_set),
+    )
+
+
+@router.get("/vendor-leaderboard", response_model=list[VendorLeaderboardEntry])
+def get_vendor_leaderboard(
+    limit: int = Query(10, ge=1, le=50),
+    db:    Session = Depends(get_db),
+):
+    """
+    Top vendors by risk exposure: vendors whose bids appear on high-risk tenders.
+    Score = average (risk_score * 100) across all tenders they bid on.
+    """
+    rows = (
+        db.query(
+            Vendor.id,
+            Vendor.name,
+            Vendor.registration_number,
+            func.count(Bid.id).label("total_bids"),
+            func.sum(cast(Bid.is_winner, Integer)).label("wins"),
+            func.avg(Tender.risk_score * 100).label("avg_risk"),
+            func.max(Tender.risk_score * 100).label("max_risk"),
+        )
+        .join(Bid,    Bid.vendor_id == Vendor.id)
+        .join(Tender, Tender.id     == Bid.tender_id)
+        .filter(Tender.risk_score.isnot(None))
+        .group_by(Vendor.id, Vendor.name, Vendor.registration_number)
+        .order_by(func.avg(Tender.risk_score * 100).desc())
+        .limit(limit)
+        .all()
+    )
+
+    results: list[VendorLeaderboardEntry] = []
+    for (vid, name, reg, total, wins, avg, mx) in rows:
+        # Fetch distinct departments for this vendor
+        dept_rows = (
+            db.query(Tender.department)
+            .join(Bid, Bid.tender_id == Tender.id)
+            .filter(Bid.vendor_id == vid, Tender.department.isnot(None))
+            .distinct()
+            .limit(3)
+            .all()
+        )
+        depts = [r[0] for r in dept_rows if r[0]]
+
+        results.append(VendorLeaderboardEntry(
+            vendor_id   = vid,
+            name        = name,
+            reg_number  = reg,
+            total_bids  = int(total or 0),
+            wins        = int(wins or 0),
+            avg_risk    = round(float(avg or 0), 2),
+            max_risk    = round(float(mx  or 0), 2),
+            departments = depts,
+        ))
+
+    return results
+
+
+@router.get("/similar-cases/{tender_id}", response_model=list[SimilarCase])
+def get_similar_cases(
+    tender_id: int,
+    limit:     int = Query(3, ge=1, le=10),
+    db:        Session = Depends(get_db),
+):
+    """
+    Find assessed tenders in the same category with the closest risk score.
+    """
+    source = db.query(Tender).filter(Tender.id == tender_id).first()
+    if not source or source.risk_score is None:
+        return []
+
+    # Get the latest RA for source
+    source_score = source.risk_score
+
+    # Find tenders in same category (or any if category unknown), exclude self
+    q = (
+        db.query(
+            Tender.id,
+            Tender.title,
+            Tender.department,
+            Tender.risk_score,
+            RiskAssessment.risk_category,
+            RiskAssessment.explanation_json,
+        )
+        .join(RiskAssessment, RiskAssessment.tender_id == Tender.id)
+        .filter(Tender.id != tender_id)
+        .filter(Tender.risk_score.isnot(None))
+    )
+    if source.category:
+        q = q.filter(Tender.category == source.category)
+
+    all_rows = q.order_by(RiskAssessment.id.desc()).all()
+
+    # De-dup by tender and pick closest diff
+    seen: set[int] = set()
+    candidates: list[tuple] = []
+    for row in all_rows:
+        if row[0] not in seen:
+            seen.add(row[0])
+            candidates.append(row)
+
+    candidates.sort(key=lambda r: abs((r[3] or 0) - source_score))
+    candidates = candidates[:limit]
+
+    results: list[SimilarCase] = []
+    for (tid, title, dept, rscore, rcat, expl_json) in candidates:
+        summary = None
+        if expl_json:
+            try:
+                expl = json.loads(expl_json)
+                # Extract summary sentence from nested explanation if present
+                summary = expl.get("summary_sentence")
+                if not summary:
+                    # Compute from composite_score
+                    cs = expl.get("composite_score", 0)
+                    summary = f"Score {cs:.0f}/100 — {expl.get('risk_category','').capitalize()} risk."
+            except Exception:
+                pass
+
+        rcat_val = rcat.value if hasattr(rcat, "value") else str(rcat)
+        results.append(SimilarCase(
+            tender_id        = tid,
+            title            = title,
+            department       = dept,
+            risk_score       = float(rscore or 0),
+            risk_category    = rcat_val,
+            summary_sentence = summary,
+            diff             = round(abs(float(rscore or 0) - source_score), 4),
+        ))
+
+    return results
+
+
+@router.get("/model-metadata")
+def get_model_metadata() -> dict:
+    """
+    Returns real evaluation metrics (ROC-AUC, Precision, Recall, F1, CV score)
+    and detector metrics for the Model Config UI.
+    """
+    from app.services.trained_model import model_service
+    return model_service.get_metadata()

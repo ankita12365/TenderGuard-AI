@@ -1,0 +1,77 @@
+# TenderGuard AI — Mid-Semester Development Stack
+# Run with: docker compose up --build
+# Stop with: docker compose down
+#
+# Services (3 containers):
+#   db       → PostgreSQL database  (port 5432)
+#   backend  → FastAPI Python API   (port 8000)
+#   frontend → React / Vite UI      (port 3000)
+
+services:
+
+  # ── Database ─────────────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: tenderguard_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     tenderguard
+      POSTGRES_PASSWORD: tenderguard
+      POSTGRES_DB:       tenderguard
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tenderguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Backend (FastAPI) ─────────────────────────────────────────────────────
+  backend:
+    build: ./backend
+    container_name: tenderguard_backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL:  postgresql://tenderguard:tenderguard@db:5432/tenderguard
+      DEBUG:         "true"
+      ALLOWED_ORIGINS: "http://localhost:3000"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/scripts:/app/scripts
+      - ./backend/ml:/app/ml
+      - ./backend/alembic:/app/alembic
+      - ./backend/tests:/app/tests
+      - ./government-procurement-via-gebiz.csv:/app/government-procurement-via-gebiz.csv:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ── Frontend (React + Vite) ───────────────────────────────────────────────
+  frontend:
+    build: ./frontend
+    container_name: tenderguard_frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: ""
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.config.ts:/app/vite.config.ts
+      - ./frontend/tsconfig.json:/app/tsconfig.json
+      - ./frontend/tsconfig.node.json:/app/tsconfig.node.json
+      - ./frontend/tailwind.config.js:/app/tailwind.config.js
+      - ./frontend/postcss.config.js:/app/postcss.config.js
+      - /app/node_modules
+    depends_on:
+      - backend
+
+volumes:
+  db_data:

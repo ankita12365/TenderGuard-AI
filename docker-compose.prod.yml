@@ -1,0 +1,70 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# TenderGuard AI — Hardened Production Stack (mid-semester scope)
+# Services: nginx · db · backend · frontend
+# ═══════════════════════════════════════════════════════════════════════════════
+
+services:
+
+  # ── Nginx Reverse Proxy ────────────────────────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: tenderguard_nginx_prod
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - backend
+      - frontend
+
+  # ── PostgreSQL Database ────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: tenderguard_db_prod
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tenderguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tenderguard_secure_prod_2025}
+      POSTGRES_DB: ${POSTGRES_DB:-tenderguard}
+    volumes:
+      - pg_data_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tenderguard}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── FastAPI Backend ────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      target: runtime
+    container_name: tenderguard_backend_prod
+    restart: always
+    command: gunicorn app.main:app -w 4 -k uvicorn.workers.UvicornWorker -b 0.0.0.0:8000
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tenderguard}:${POSTGRES_PASSWORD:-tenderguard_secure_prod_2025}@db:5432/${POSTGRES_DB:-tenderguard}
+      DEBUG: "false"
+      ALLOWED_ORIGINS: "http://localhost,http://127.0.0.1"
+    volumes:
+      - ./backend/ml:/app/ml
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ── React Frontend ─────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    container_name: tenderguard_frontend_prod
+    restart: always
+    environment:
+      VITE_API_URL: ""
+    depends_on:
+      - backend
+
+volumes:
+  pg_data_prod:
+    driver: local

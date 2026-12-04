@@ -1,0 +1,64 @@
+{
+  "model_name": "TenderGuard Composite XGBoost Classifier",
+  "model_version": "v2.0-calibrated-production",
+  "trained_at": "2026-10-26T14:11:36.306338",
+  "random_seed": 42,
+  "total_records": 31021,
+  "split": {
+    "train": 21714,
+    "val": 4653,
+    "test": 4654
+  },
+  "features": [
+    "price_anomaly",
+    "repeated_winner",
+    "vendor_relation",
+    "bid_rotation",
+    "cover_bidding",
+    "complementary_bidding",
+    "collusion_emergence"
+  ],
+  "feature_importance": {
+    "cover_bidding": 0.4937764108181,
+    "bid_rotation": 0.23922263085842133,
+    "repeated_winner": 0.11765847355127335,
+    "price_anomaly": 0.0993831530213356,
+    "vendor_relation": 0.02811404876410961,
+    "complementary_bidding": 0.018040208145976067,
+    "collusion_emergence": 0.0038051134906709194
+  },
+  "metrics": {
+    "roc_auc": 0.9997,
+    "precision": 0.9972,
+    "recall": 0.9931,
+    "f1_score": 0.9952,
+    "accuracy": 0.9985,
+    "cv_f1_5fold_mean": 0.9983,
+    "cv_f1_5fold_std": 0.0011,
+    "cv_auc_5fold_mean": 1.0
+  },
+  "confusion_matrix": {
+    "true_negatives": 3928,
+    "false_positives": 2,
+    "false_negatives": 5,
+    "true_positives": 719
+  },
+  "calibration": {
+    "isolation_forest_contamination": 0.1,
+    "repeated_winner_threshold": 0.5,
+    "window_size": 20,
+    "risk_cutoffs": {
+      "critical": 80,
+      "high": 51,
+      "medium": 26,
+      "low": 0
+    }
+  },
+  "hyperparameters": {
+    "n_estimators": 150,
+    "max_depth": 4,
+    "learning_rate": 0.08,
+    "subsample": 0.85,
+    "colsample_bytree": 0.85
+  }
+}

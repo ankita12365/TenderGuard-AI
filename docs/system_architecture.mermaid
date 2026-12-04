@@ -1,0 +1,72 @@
+graph TB
+    subgraph Data Acquisition & Ingestion
+        CSV_IN[CSV/Excel Batch Ingestion Engine]
+        PDF_IN[PDF Document Parser & PyMuPDF / OCR]
+        QUAR[Quarantine & Validation Pipeline]
+    end
+
+    subgraph Cryptographic & Tamper-Evident Ledger
+        HASH_CHAIN[SHA-256 Tamper-Evident Hash Chain]
+        AUDIT_STORE[(AuditLog Immutable Ledger)]
+        VERIFIER[Report Integrity Verification Engine]
+    end
+
+    subgraph Forensic Analytics & Detectors
+        DET_PRICE[Price Anomaly Detector - Isolation Forest / Z-score]
+        DET_WINNER[Repeated Winner Detector - Bayesian Win Concentration]
+        DET_REL[Vendor Relationship Detector - Shared Directors / Addresses]
+        DET_ROT[Bid Rotation Detector - Cyclical Award Periodicity]
+        DET_COVER[Cover Bidding Detector - Narrow Margin Outlier Analysis]
+        DET_COMP[Complementary Bidding Detector - Identical Spread Matrix]
+    end
+
+    subgraph Temporal Dynamic Graph & Contagion
+        TEMP_GRAPH[Dynamic Co-Bidding Graph with Exponential Decay]
+        NODE2VEC[Node2Vec Random Walk Embeddings]
+        DRIFT_ENGINE[Latent Space Embedding Drift & Emergence Scorer]
+        LOUVAIN[Louvain Cartel Community Detection]
+        CROSS_DEPT[Cross-Department Risk Propagation Engine]
+    end
+
+    subgraph Machine Learning & Decision Intelligence
+        XGB_SCORER[Trained XGBoost Composite Risk Classifier]
+        COUNTERFACTUAL[Counterfactual Perturbation Engine]
+        SIMULATOR[Synthetic Bid-Rigging Simulator & Stress-Tester]
+    end
+
+    subgraph Storage & Async Services
+        PG[(PostgreSQL Primary Database)]
+        REDIS[(Redis Cache / Task Broker)]
+        CELERY[Celery Distributed Background Workers]
+        REPORT_GEN[ReportLab Forensic Audit PDF Generator]
+    end
+
+    subgraph Presentation & Control Layer
+        DASH[Auditor & Admin Unified Dashboards]
+        COL_NET[Collusion Network Explorer - Time-Slider Graph]
+        REP_HUB[Audit Reports Hub - PDF Download & Verification Badge]
+        SIM_UI[Detector Studio & Collusion Simulator]
+        TRENDS_UI[Risk Trends & Cross-Department Exposure]
+        DETAIL_UI[Tender Detail with Counterfactual Explanations]
+    end
+
+    CSV_IN & PDF_IN --> QUAR --> PG
+    PG --> DET_PRICE & DET_WINNER & DET_REL & DET_ROT & DET_COVER & DET_COMP
+    PG --> TEMP_GRAPH --> NODE2VEC --> DRIFT_ENGINE
+    TEMP_GRAPH --> LOUVAIN
+    PG --> CROSS_DEPT
+
+    DET_PRICE & DET_WINNER & DET_REL & DET_ROT & DET_COVER & DET_COMP & DRIFT_ENGINE --> XGB_SCORER
+    XGB_SCORER --> COUNTERFACTUAL
+    XGB_SCORER --> HASH_CHAIN --> AUDIT_STORE
+
+    CELERY --> TEMP_GRAPH
+    CELERY --> REPORT_GEN
+    REPORT_GEN --> VERIFIER --> AUDIT_STORE
+
+    XGB_SCORER --> DETAIL_UI
+    COUNTERFACTUAL --> DETAIL_UI
+    TEMP_GRAPH & DRIFT_ENGINE --> COL_NET
+    REPORT_GEN & VERIFIER --> REP_HUB
+    SIMULATOR --> SIM_UI
+    CROSS_DEPT --> TRENDS_UI
