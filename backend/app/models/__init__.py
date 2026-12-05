@@ -7,4 +7,6 @@ from app.models.risk_assessment     import RiskAssessment, RiskCategory         
 from app.models.quarantine          import QuarantineRecord, QuarantineReason, QuarantineStatus  # noqa: F401
 from app.models.activity_log        import ActivityLog                                   # noqa: F401
 from app.models.audit_log           import AuditLog                                      # noqa: F401
-from app.models.portal              import VendorDocument, TenderCorrigendum, TenderClarification, BidEvaluation # noqa: F401
+from app.models.user                import User                                          # noqa: F401
+from app.models.user_session        import UserSession                                   # noqa: F401
+from app.models.ingest_job          import IngestJob                                     # noqa: F401

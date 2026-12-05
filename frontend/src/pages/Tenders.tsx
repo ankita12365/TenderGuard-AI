@@ -12,7 +12,6 @@ import RiskBadge from "@/components/RiskBadge";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import ErrorBanner from "@/components/ErrorBanner";
 import EmptyState from "@/components/EmptyState";
-import ExaminerDemoBanner, { type DemoScript } from "@/components/ExaminerDemoBanner";
 import { rowVariants, staggerContainer, fadeUp } from "@/lib/motion";
 import { CATEGORY_META, normalizeCategory } from "@/pages/VendorProfile";
 
@@ -139,7 +138,7 @@ export default function Tenders() {
       criticalCount: number;
     }> = {};
 
-    tenders.forEach(t => {
+    filtered.forEach(t => {
       const catKey = normalizeCategory(t.category, t.title);
       if (!groups[catKey]) {
         const meta = CATEGORY_META[catKey] || CATEGORY_META.other;
@@ -160,7 +159,7 @@ export default function Tenders() {
     });
 
     return groups;
-  }, [tenders]);
+  }, [filtered]);
 
   const activeCategoryKeys = useMemo(() => {
     return Object.keys(categorizedGroups).sort((a, b) => {
@@ -215,24 +214,6 @@ export default function Tenders() {
           </span>
         </div>
       </motion.div>
-
-      {/* 1-Click Examiner Demo Banner */}
-      <ExaminerDemoBanner
-        script={{
-          pageTitle: "Procurement Tenders Registry & Category Auditing",
-          badge: "Sectoral Classification",
-          whatIsDone: `We scanned all ${tenders.length} procurement notices, organized them by industrial category (IT, Infrastructure, Healthcare, Consulting), and computed real-time anomaly scores for each notice.`,
-          whyDone: "Procurement databases normally dump thousands of tenders into one unmanageable list. Auditors cannot see whether an anomaly is unique to one sector or systemic.",
-          useAndImpact: "Officers can filter tenders by category, switch to 'Group by Category' view, and sort by risk score to instantly surface the highest priority cases.",
-          examinerScript: "Respected examiners, on this Tenders Registry page, our system ingests procurement notices across all government bodies. Using automated NLP and domain normalization, contracts are grouped into economic sectors with risk badges and deadline countdowns. You can toggle 'Group by Category' or sort by highest risk score to immediately see where anti-corruption auditors should focus their scrutiny.",
-        }}
-        onRunDemo={() => {
-          setViewMode("grouped");
-          setSortBy("risk");
-          setSortOrder("desc");
-        }}
-        isRunning={loading}
-      />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 

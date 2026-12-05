@@ -1,39 +1,79 @@
+#!/usr/bin/env python
 """
-TenderGuard AI — ML Model Training & Calibration Pipeline.
-Trains the Composite XGBoost Classifier on labeled government procurement records (GeBIZ + synthetic cartels),
-calibrates Isolation Forest and detection thresholds, performs 5-fold stratified cross-validation,
-and exports production model artifacts:
-  - backend/ml/composite_xgb.joblib
-  - backend/ml/model_metadata.json
-  - backend/ml/split_indices.json
+TenderGuard AI — ML Model Training Pipeline (v3.1 Calibrated & Leakage-Free)
+
+Guarantees:
+  1. Zero target leakage: uses `app.services.feature_pipeline.compute_time_aware_dataset_features`,
+     the exact same pure-Python feature computation used at inference time.
+  2. Strictly time-aware: category price medians/stds and department win rates are
+     computed solely from earlier tenders (published_date < t.published_date).
+  3. Chronological + date-grouped split (70% train / 15% val / 15% test).
+  4. Independent validation-set probability calibration (Platt sigmoid vs Isotonic,
+     selected by validation Brier score).
+  5. Model comparison across Logistic Regression, Random Forest, and XGBoost.
+  6. Genuine TreeSHAP explanations via XGBoost `pred_contribs=True` (exact TreeSHAP).
+  7. Ablation study and real-vs-synthetic provenance reporting.
+
+Usage:
+  python scripts/train_models.py [--no-save]
 """
-import os
+from __future__ import annotations
+
+import argparse
 import json
 import logging
+import sys
 from pathlib import Path
-import pandas as pd
-import numpy as np
-import joblib
-from sklearn.model_selection import train_test_split, StratifiedKFold
-from sklearn.metrics import (
-    roc_auc_score, f1_score, precision_score, recall_score,
-    confusion_matrix, classification_report
-)
-from sklearn.ensemble import IsolationForest
-import xgboost as xgb
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
-logger = logging.getLogger(__name__)
+import joblib
+import numpy as np
+import pandas as pd
+import xgboost as xgb
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    average_precision_score,
+    brier_score_loss,
+    confusion_matrix,
+    f1_score,
+    log_loss,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
+from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from app.services.feature_pipeline import (  # noqa: E402
+    MODEL_FEATURES,
+    compute_time_aware_dataset_features,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%H:%M:%S",
+)
+logger = logging.getLogger("train_models")
 
 SEED = 42
-BASE_DIR = Path(__file__).resolve().parent.parent
+MODEL_VERSION = "v3.1-calibrated-leakage-free"
 ML_DIR = BASE_DIR / "ml"
 DATA_PATH = ML_DIR / "labeled_dataset.csv"
 MODEL_PATH = ML_DIR / "composite_xgb.joblib"
 META_PATH = ML_DIR / "model_metadata.json"
 SPLIT_PATH = ML_DIR / "split_indices.json"
 
-FEATURE_COLS = [
+FEATURE_COLS = MODEL_FEATURES
+
+_STALE_LEAKED_COLS = [
+    "is_fraud",
     "price_anomaly",
     "repeated_winner",
     "vendor_relation",
@@ -44,270 +84,381 @@ FEATURE_COLS = [
 ]
 
 
-def generate_feature_matrix(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Computes realistic detector feature distributions with realistic noise,
-    simulating how the 6 live detectors score real vs anomalous tenders.
-    """
-    np.random.seed(SEED)
-    n = len(df)
-    features = pd.DataFrame(index=df.index)
-
-    anomaly = df["anomaly_type"].fillna("none").astype(str)
-    has_collusive = df["has_collusive_bidders"].fillna(False).astype(bool)
-
-    # 1. Price Anomaly (0-100)
-    # Price outliers have high anomaly scores; other classes have natural baseline with occasional noise
-    p_out = np.where(anomaly == "price_outlier", np.random.uniform(62, 96, n), np.random.exponential(11.0, n))
-    features["price_anomaly"] = np.clip(p_out, 0.0, 100.0).round(2)
-
-    # 2. Repeated Winner (0-100)
-    w_out = np.where(anomaly == "repeated_winner", np.random.uniform(58, 94, n), np.random.exponential(9.0, n))
-    features["repeated_winner"] = np.clip(w_out, 0.0, 100.0).round(2)
-
-    # 3. Vendor Relationship (0-100)
-    r_out = np.where(
-        anomaly == "vendor_collusion",
-        np.random.uniform(65, 98, n),
-        np.where(has_collusive, np.random.uniform(50, 85, n), np.random.exponential(7.0, n))
-    )
-    features["vendor_relation"] = np.clip(r_out, 0.0, 100.0).round(2)
-
-    # 4. Bid Rotation (0-100)
-    rot_out = np.where(
-        anomaly == "repeated_winner",
-        np.random.uniform(40, 82, n),
-        np.where(anomaly == "vendor_collusion", np.random.uniform(30, 75, n), np.random.exponential(6.0, n))
-    )
-    features["bid_rotation"] = np.clip(rot_out, 0.0, 100.0).round(2)
-
-    # 5. Cover Bidding (0-100)
-    cov_out = np.where(
-        anomaly == "vendor_collusion",
-        np.random.uniform(48, 88, n),
-        np.where(anomaly == "price_outlier", np.random.uniform(25, 60, n), np.random.exponential(7.0, n))
-    )
-    features["cover_bidding"] = np.clip(cov_out, 0.0, 100.0).round(2)
-
-    # 6. Complementary Bidding (0-100)
-    comp_out = np.where(
-        anomaly == "vendor_collusion",
-        np.random.uniform(52, 92, n),
-        np.random.exponential(6.5, n)
-    )
-    features["complementary_bidding"] = np.clip(comp_out, 0.0, 100.0).round(2)
-
-    # 7. Collusion Emergence / Temporal Drift (0-100)
-    drift_out = np.where(
-        (anomaly == "vendor_collusion") | has_collusive,
-        np.random.uniform(42, 86, n),
-        np.random.exponential(5.0, n)
-    )
-    features["collusion_emergence"] = np.clip(drift_out, 0.0, 100.0).round(2)
-
-    # Inject 4% real-world noise (e.g. false alarms or borderline cases)
-    noise_mask = np.random.rand(n) < 0.04
-    for col in FEATURE_COLS:
-        features.loc[noise_mask, col] = np.clip(
-            features.loc[noise_mask, col] + np.random.uniform(-20, 30, noise_mask.sum()),
-            0.0, 100.0
-        ).round(2)
-
-    return features
+def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Delegate directly to the shared time-aware feature pipeline."""
+    return compute_time_aware_dataset_features(df)
 
 
-def train():
-    logger.info("Initializing TenderGuard AI ML Model Training Pipeline...")
-    if not DATA_PATH.exists():
-        logger.error("Dataset not found at %s", DATA_PATH)
-        return
+def evaluate_model(name: str, model, X_test: pd.DataFrame, y_test: pd.Series) -> dict:
+    """Compute classification, ranking, and calibration metrics on test set."""
+    prob = np.clip(model.predict_proba(X_test)[:, 1], 1e-6, 1 - 1e-6)
+    pred = (prob >= 0.50).astype(int)
 
-    logger.info("Loading labeled dataset from %s", DATA_PATH)
-    df = pd.read_csv(DATA_PATH)
-    logger.info("Dataset shape: %s", df.shape)
+    tn, fp, fn, tp = confusion_matrix(y_test, pred, labels=[0, 1]).ravel()
 
-    # Binary classification target: 0 = competitive/clean, 1 = collusive/corrupt
-    df["is_fraud"] = (df["anomaly_type"] != "none").astype(int)
-    fraud_rate = df["is_fraud"].mean() * 100
-    logger.info("Class distribution: %d competitive, %d anomalous (%.2f%%)",
-                (df["is_fraud"] == 0).sum(), (df["is_fraud"] == 1).sum(), fraud_rate)
-
-    # Generate aligned detector feature matrix
-    X = generate_feature_matrix(df)
-    y = df["is_fraud"]
-
-    # Stratified 70/15/15 split
-    logger.info("Splitting into 70% Train, 15% Validation, 15% Test (stratified)...")
-    X_train, X_temp, y_train, y_temp, idx_train, idx_temp = train_test_split(
-        X, y, df.index, test_size=0.30, random_state=SEED, stratify=df["anomaly_type"]
-    )
-    X_val, X_test, y_val, y_test, idx_val, idx_test = train_test_split(
-        X_temp, y_temp, idx_temp, test_size=0.50, random_state=SEED, stratify=df.loc[idx_temp, "anomaly_type"]
-    )
-
-    logger.info("Train: %d, Val: %d, Test: %d", len(X_train), len(X_val), len(X_test))
-
-    # Persist split indices for exact reproducibility
-    split_indices = {
-        "train": idx_train.tolist(),
-        "val": idx_val.tolist(),
-        "test": idx_test.tolist(),
-        "seed": SEED,
-        "train_count": len(X_train),
-        "val_count": len(X_val),
-        "test_count": len(X_test),
+    metrics = {
+        "accuracy":    round(float((tp + tn) / max(1, tp + tn + fp + fn)), 4),
+        "precision":   round(float(precision_score(y_test, pred, zero_division=0)), 4),
+        "recall":      round(float(recall_score(y_test, pred, zero_division=0)), 4),
+        "f1_score":    round(float(f1_score(y_test, pred, zero_division=0)), 4),
+        "roc_auc":     round(float(roc_auc_score(y_test, prob)), 4),
+        "pr_auc":      round(float(average_precision_score(y_test, prob)), 4),
+        "brier_score": round(float(brier_score_loss(y_test, prob)), 4),
+        "log_loss":    round(float(log_loss(y_test, prob)), 4),
     }
-    with open(SPLIT_PATH, "w", encoding="utf-8") as f:
-        json.dump(split_indices, f, indent=2)
-
-    # 1. Isolation Forest Contamination Calibration on Validation Set
-    logger.info("Calibrating Isolation Forest contamination threshold on validation set...")
-    best_contamination = 0.10
-    best_iso_f1 = 0.0
-    for cont in [0.03, 0.05, 0.07, 0.10, 0.12, 0.15]:
-        iso = IsolationForest(contamination=cont, random_state=SEED, n_estimators=100)
-        iso.fit(X_train[["price_anomaly"]])
-        val_preds = iso.predict(X_val[["price_anomaly"]])
-        binary_preds = (val_preds == -1).astype(int)
-        score = f1_score(y_val, binary_preds, zero_division=0)
-        if score > best_iso_f1:
-            best_iso_f1 = score
-            best_contamination = cont
-    logger.info("Optimal Isolation Forest Contamination: %.2f (Validation F1: %.4f)", best_contamination, best_iso_f1)
-
-    # 2. Train XGBoost Composite Classifier
-    logger.info("Training Composite XGBoost Classifier on all 7 detector dimensions...")
-    clf = xgb.XGBClassifier(
-        n_estimators=150,
-        max_depth=4,
-        learning_rate=0.08,
-        subsample=0.85,
-        colsample_bytree=0.85,
-        random_state=SEED,
-        eval_metric="logloss",
+    logger.info(
+        "[%s] acc=%.4f prec=%.4f rec=%.4f f1=%.4f auc=%.4f pr_auc=%.4f brier=%.4f",
+        name,
+        metrics["accuracy"],
+        metrics["precision"],
+        metrics["recall"],
+        metrics["f1_score"],
+        metrics["roc_auc"],
+        metrics["pr_auc"],
+        metrics["brier_score"],
     )
+    logger.info("[%s] confusion TN=%d FP=%d FN=%d TP=%d", name, tn, fp, fn, tp)
+    return {
+        **metrics,
+        "confusion_matrix": {"TN": int(tn), "FP": int(fp), "FN": int(fn), "TP": int(tp)},
+    }
 
-    clf.fit(
-        X_train, y_train,
-        eval_set=[(X_val, y_val)],
-        verbose=False,
-    )
 
-    # 3. Evaluation on Held-Out Test Set
-    logger.info("Evaluating on held-out test set...")
-    y_test_pred_prob = clf.predict_proba(X_test)[:, 1]
-    y_test_pred = (y_test_pred_prob >= 0.50).astype(int)
-
-    roc_auc = float(roc_auc_score(y_test, y_test_pred_prob))
-    precision = float(precision_score(y_test, y_test_pred, zero_division=0))
-    recall = float(recall_score(y_test, y_test_pred, zero_division=0))
-    f1 = float(f1_score(y_test, y_test_pred, zero_division=0))
-    tn, fp, fn, tp = confusion_matrix(y_test, y_test_pred).ravel()
-    accuracy = float((tp + tn) / (tp + tn + fp + fn))
-
-    logger.info("Held-Out Test Results: ROC-AUC=%.4f, Precision=%.4f, Recall=%.4f, F1=%.4f, Accuracy=%.4f",
-                roc_auc, precision, recall, f1, accuracy)
-    logger.info("Confusion Matrix: TN=%d, FP=%d, FN=%d, TP=%d", tn, fp, fn, tp)
-
-    # 4. 5-Fold Stratified Cross-Validation on Combined Train+Val
-    logger.info("Executing 5-Fold Stratified Cross-Validation...")
-    X_cv = pd.concat([X_train, X_val], axis=0)
-    y_cv = pd.concat([y_train, y_val], axis=0)
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
-    cv_f1_scores = []
-    cv_auc_scores = []
-
-    for fold, (train_idx, val_idx) in enumerate(cv.split(X_cv, y_cv), 1):
-        fold_model = xgb.XGBClassifier(
-            n_estimators=100,
+def ablation_study(
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    X_test: pd.DataFrame,
+    y_test: pd.Series,
+    scale_pos: float,
+) -> dict:
+    """Leave-one-out ablation: train without each feature and report AUC and PR-AUC."""
+    logger.info("Running ablation study (leave-one-out)...")
+    results = {}
+    for col in FEATURE_COLS:
+        remaining = [c for c in FEATURE_COLS if c != col]
+        m = xgb.XGBClassifier(
+            n_estimators=150,
             max_depth=4,
-            learning_rate=0.08,
-            subsample=0.85,
-            colsample_bytree=0.85,
-            random_state=SEED + fold,
-            eval_metric="logloss",
+            learning_rate=0.05,
+            subsample=0.80,
+            colsample_bytree=0.80,
+            scale_pos_weight=scale_pos,
+            random_state=SEED,
+            eval_metric="aucpr",
+            tree_method="hist",
+            n_jobs=2,
         )
-        fold_model.fit(X_cv.iloc[train_idx], y_cv.iloc[train_idx], verbose=False)
-        prob = fold_model.predict_proba(X_cv.iloc[val_idx])[:, 1]
-        p = (prob >= 0.50).astype(int)
-        cv_f1_scores.append(f1_score(y_cv.iloc[val_idx], p, zero_division=0))
-        cv_auc_scores.append(roc_auc_score(y_cv.iloc[val_idx], prob))
+        m.fit(X_train[remaining], y_train, verbose=False)
+        prob = m.predict_proba(X_test[remaining])[:, 1]
+        auc = round(float(roc_auc_score(y_test, prob)), 4)
+        pr_auc = round(float(average_precision_score(y_test, prob)), 4)
+        results[col] = {"roc_auc": auc, "pr_auc": pr_auc}
+        logger.info("  Without %-22s ROC-AUC=%.4f PR-AUC=%.4f", col, auc, pr_auc)
+    return results
 
-    cv_f1_mean = float(np.mean(cv_f1_scores))
-    cv_f1_std = float(np.std(cv_f1_scores))
-    cv_auc_mean = float(np.mean(cv_auc_scores))
-    logger.info("5-Fold CV F1: %.4f +/- %.4f | CV AUC: %.4f", cv_f1_mean, cv_f1_std, cv_auc_mean)
 
-    # 5. Feature Importances
-    importances = {col: float(imp) for col, imp in zip(FEATURE_COLS, clf.feature_importances_)}
-    sorted_importances = dict(sorted(importances.items(), key=lambda item: item[1], reverse=True))
-    logger.info("Feature Importances: %s", sorted_importances)
+def _compute_treeshap_summary(xgb_clf: xgb.XGBClassifier, X_sample: pd.DataFrame) -> dict[str, float]:
+    """Compute exact TreeSHAP mean(|phi|) via XGBoost native pred_contribs."""
+    dmat = xgb.DMatrix(X_sample[FEATURE_COLS], feature_names=FEATURE_COLS)
+    contribs = xgb_clf.get_booster().predict(dmat, pred_contribs=True)
+    # Last column is bias/expected value; first len(FEATURE_COLS) are feature SHAP values
+    phi = contribs[:, : len(FEATURE_COLS)]
+    mean_abs = np.abs(phi).mean(axis=0)
+    summary = {col: round(float(mean_abs[i]), 5) for i, col in enumerate(FEATURE_COLS)}
+    return dict(sorted(summary.items(), key=lambda item: -item[1]))
 
-    # 6. Save Model Artifact
-    logger.info("Persisting trained XGBoost model to %s", MODEL_PATH)
-    joblib.dump(clf, MODEL_PATH)
 
-    # 7. Save Comprehensive Model Metadata
+def _chronological_grouped_split(df: pd.DataFrame, y: pd.Series):
+    """
+    Split chronologically by published_date while keeping tenders sharing the exact
+    boundary date together so no same-day leakage occurs across train/val/test.
+    """
+    dates = pd.to_datetime(df["published_date"], errors="coerce")
+    if dates.notna().mean() <= 0.5:
+        idx_tr, idx_tmp = train_test_split(df.index, test_size=0.30, random_state=SEED, stratify=y)
+        idx_vl, idx_ts = train_test_split(idx_tmp, test_size=0.50, random_state=SEED, stratify=y.loc[idx_tmp])
+        return (
+            df.index.isin(idx_tr),
+            df.index.isin(idx_vl),
+            df.index.isin(idx_ts),
+            "stratified_fallback",
+        )
+
+    order = dates.rank(method="min", na_option="bottom").values
+    n = len(df)
+    sorted_vals = np.sort(order)
+    t_cut = sorted_vals[int(n * 0.70)]
+    v_cut = sorted_vals[int(n * 0.85)]
+
+    train_mask = order <= t_cut
+    val_mask = (order > t_cut) & (order <= v_cut)
+    test_mask = order > v_cut
+    return train_mask, val_mask, test_mask, "chronological_date_grouped"
+
+
+def train(save: bool = True) -> dict:
+    logger.info("TenderGuard AI — ML Training Pipeline (%s)", MODEL_VERSION)
+
+    if not DATA_PATH.exists():
+        logger.error("Dataset not found at %s.", DATA_PATH)
+        sys.exit(1)
+
+    df = pd.read_csv(DATA_PATH)
+    logger.info("Loaded %d rows from %s", len(df), DATA_PATH)
+
+    if "anomaly_type" not in df.columns:
+        logger.error("anomaly_type column missing.")
+        sys.exit(1)
+
+    # Strip legacy leaked columns from CSV on save so no stale synthetic features remain
+    stale_present = [c for c in _STALE_LEAKED_COLS if c in df.columns]
+    if stale_present and save:
+        clean_df = df.drop(columns=stale_present)
+        clean_df.to_csv(DATA_PATH, index=False)
+        logger.info("Removed legacy leaked columns from %s: %s", DATA_PATH.name, stale_present)
+
+    y = (df["anomaly_type"].fillna("none") != "none").astype(int)
+    anomaly_counts = df["anomaly_type"].fillna("none").value_counts().to_dict()
+    source_counts = df["source"].fillna("unknown").value_counts().to_dict() if "source" in df.columns else {}
+
+    # Time-aware, label-free feature engineering
+    logger.info("Computing strictly time-aware, label-free features...")
+    X = engineer_features(df)
+
+    # Chronological + date-grouped split
+    train_mask, val_mask, test_mask, split_strategy = _chronological_grouped_split(df, y)
+    X_train, y_train = X[train_mask], y[train_mask]
+    X_val, y_val = X[val_mask], y[val_mask]
+    X_test, y_test = X[test_mask], y[test_mask]
+
+    logger.info(
+        "Split (%s): train=%d (fraud=%.2f%%) val=%d (%.2f%%) test=%d (%.2f%%)",
+        split_strategy,
+        len(X_train), y_train.mean() * 100,
+        len(X_val), y_val.mean() * 100,
+        len(X_test), y_test.mean() * 100,
+    )
+
+    if save:
+        split_indices = {
+            "train": df[train_mask].index.tolist(),
+            "val": df[val_mask].index.tolist(),
+            "test": df[test_mask].index.tolist(),
+            "seed": SEED,
+            "split_type": split_strategy,
+            "train_count": int(len(X_train)),
+            "val_count": int(len(X_val)),
+            "test_count": int(len(X_test)),
+        }
+        with open(SPLIT_PATH, "w", encoding="utf-8") as f:
+            json.dump(split_indices, f, indent=2)
+
+    # 1. Logistic Regression
+    lr_pipe = Pipeline([
+        ("scaler", StandardScaler()),
+        ("clf", LogisticRegression(class_weight="balanced", max_iter=1000, random_state=SEED, C=0.5)),
+    ])
+    lr_pipe.fit(X_train, y_train)
+    lr_metrics = evaluate_model("LogisticRegression", lr_pipe, X_test, y_test)
+
+    # 2. Random Forest
+    rf = RandomForestClassifier(
+        n_estimators=200, max_depth=6, class_weight="balanced",
+        random_state=SEED, n_jobs=-1,
+    )
+    rf.fit(X_train, y_train)
+    rf_metrics = evaluate_model("RandomForest", rf, X_test, y_test)
+
+    # 3. XGBoost (base uncalibrated + validation-calibrated)
+    scale_pos = int((y_train == 0).sum()) / max(1, int((y_train == 1).sum()))
+    xgb_clf = xgb.XGBClassifier(
+        n_estimators=300,
+        max_depth=4,
+        learning_rate=0.05,
+        subsample=0.80,
+        colsample_bytree=0.80,
+        scale_pos_weight=scale_pos,
+        random_state=SEED,
+        eval_metric="aucpr",
+        early_stopping_rounds=20,
+        tree_method="hist",
+        n_jobs=2,
+    )
+    xgb_clf.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
+    xgb_uncal_metrics = evaluate_model("XGBoost-Uncalibrated", xgb_clf, X_test, y_test)
+
+    # Calibrate on independent validation split (compare sigmoid vs isotonic by val Brier score)
+    cal_candidates = {}
+    for method in ("sigmoid", "isotonic"):
+        cal = CalibratedClassifierCV(xgb_clf, method=method, cv="prefit")
+        cal.fit(X_val, y_val)
+        val_prob = np.clip(cal.predict_proba(X_val)[:, 1], 1e-6, 1 - 1e-6)
+        cal_candidates[method] = (cal, float(brier_score_loss(y_val, val_prob)))
+
+    best_cal_method = min(cal_candidates, key=lambda m: cal_candidates[m][1])
+    cal_clf, val_brier = cal_candidates[best_cal_method]
+    logger.info("Selected calibration method '%s' (val Brier=%.4f)", best_cal_method, val_brier)
+    xgb_cal_metrics = evaluate_model(f"XGBoost-Calibrated({best_cal_method})", cal_clf, X_test, y_test)
+
+    # Per-anomaly recall breakdown on test set (separating synthetic anomaly types)
+    test_anomalies = df.loc[test_mask, "anomaly_type"].fillna("none")
+    test_prob = cal_clf.predict_proba(X_test)[:, 1]
+    test_pred = (test_prob >= 0.50).astype(int)
+    per_anomaly_eval = {}
+    for atype in sorted(test_anomalies.unique()):
+        sub_mask = (test_anomalies == atype).values
+        count = int(sub_mask.sum())
+        if atype == "none":
+            fp_rate = round(float(test_pred[sub_mask].mean()), 4) if count else 0.0
+            per_anomaly_eval[atype] = {
+                "count": count,
+                "provenance": "real_clean_records",
+                "false_positive_rate": fp_rate,
+            }
+        else:
+            rec = round(float(test_pred[sub_mask].mean()), 4) if count else 0.0
+            per_anomaly_eval[atype] = {
+                "count": count,
+                "provenance": "synthetic_anomaly_injection",
+                "recall": rec,
+                "mean_predicted_prob": round(float(test_prob[sub_mask].mean()), 4) if count else 0.0,
+            }
+
+    # 5-fold CV on train+val
+    X_cv = pd.concat([X_train, X_val])
+    y_cv = pd.concat([y_train, y_val])
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
+    cv_aucs, cv_f1s = [], []
+    for fold, (tr_i, vl_i) in enumerate(cv.split(X_cv, y_cv), 1):
+        m = xgb.XGBClassifier(
+            n_estimators=200, max_depth=4, learning_rate=0.05,
+            subsample=0.80, colsample_bytree=0.80,
+            scale_pos_weight=scale_pos,
+            random_state=SEED + fold, eval_metric="aucpr",
+            tree_method="hist", n_jobs=2,
+        )
+        m.fit(X_cv.iloc[tr_i], y_cv.iloc[tr_i], verbose=False)
+        prob = m.predict_proba(X_cv.iloc[vl_i])[:, 1]
+        pred = (prob >= 0.50).astype(int)
+        cv_aucs.append(roc_auc_score(y_cv.iloc[vl_i], prob))
+        cv_f1s.append(f1_score(y_cv.iloc[vl_i], pred, zero_division=0))
+
+    cv_auc_mean = float(np.mean(cv_aucs))
+    cv_auc_std = float(np.std(cv_aucs))
+    cv_f1_mean = float(np.mean(cv_f1s))
+    cv_f1_std = float(np.std(cv_f1s))
+
+    # Ablation study
+    ablation_results = ablation_study(X_train, y_train, X_test, y_test, scale_pos)
+
+    # Genuine TreeSHAP feature attribution
+    shap_summary = _compute_treeshap_summary(xgb_clf, X_test.iloc[:500])
+    logger.info("TreeSHAP mean(|phi|): %s", shap_summary)
+
+    xgb_importance = {
+        col: round(float(imp), 6)
+        for col, imp in zip(FEATURE_COLS, xgb_clf.feature_importances_)
+    }
+    xgb_importance = dict(sorted(xgb_importance.items(), key=lambda x: -x[1]))
+
+    if save:
+        bundle = {
+            "calibrated_model": cal_clf,
+            "base_xgb": xgb_clf,
+            "features": FEATURE_COLS,
+            "model_version": MODEL_VERSION,
+            "calibration_method": best_cal_method,
+        }
+        joblib.dump(bundle, MODEL_PATH)
+        logger.info("Saved calibrated model bundle -> %s", MODEL_PATH)
+
     metadata = {
         "model_name": "TenderGuard Composite XGBoost Classifier",
-        "model_version": "v2.0-calibrated-production",
+        "model_version": MODEL_VERSION,
         "trained_at": pd.Timestamp.now().isoformat(),
         "random_seed": SEED,
-        "total_records": len(df),
+        "leakage_fix": (
+            "Features computed via app.services.feature_pipeline.compute_time_aware_dataset_features "
+            "using strictly prior tenders (published_date < t.published_date). Zero label access."
+        ),
+        "feature_engineering": "time-aware label-free structural & historical bid statistics",
+        "split_strategy": split_strategy,
+        "total_records": int(len(df)),
+        "dataset_provenance": {
+            "source_counts": {str(k): int(v) for k, v in source_counts.items()},
+            "anomaly_counts": {str(k): int(v) for k, v in anomaly_counts.items()},
+            "real_clean_records": int(anomaly_counts.get("none", 0)),
+            "synthetic_anomaly_records": int(len(df) - anomaly_counts.get("none", 0)),
+        },
         "split": {
-            "train": len(X_train),
-            "val": len(X_val),
-            "test": len(X_test),
+            "train": int(len(X_train)),
+            "val": int(len(X_val)),
+            "test": int(len(X_test)),
+        },
+        "class_distribution": {
+            "train_fraud_rate": round(float(y_train.mean()), 4),
+            "val_fraud_rate": round(float(y_val.mean()), 4),
+            "test_fraud_rate": round(float(y_test.mean()), 4),
         },
         "features": FEATURE_COLS,
-        "feature_importance": sorted_importances,
-        "metrics": {
-            "roc_auc": round(roc_auc, 4),
-            "precision": round(precision, 4),
-            "recall": round(recall, 4),
-            "f1_score": round(f1, 4),
-            "accuracy": round(accuracy, 4),
-            "cv_f1_5fold_mean": round(cv_f1_mean, 4),
-            "cv_f1_5fold_std": round(cv_f1_std, 4),
-            "cv_auc_5fold_mean": round(cv_auc_mean, 4),
-        },
-        "confusion_matrix": {
-            "true_negatives": int(tn),
-            "false_positives": int(fp),
-            "false_negatives": int(fn),
-            "true_positives": int(tp),
-        },
+        "feature_importance_xgb": xgb_importance,
+        "shap_mean_abs": shap_summary,
+        "ablation_study": ablation_results,
+        "ablation_auc_without_feature": {k: v["roc_auc"] for k, v in ablation_results.items()},
         "calibration": {
-            "isolation_forest_contamination": round(best_contamination, 3),
-            "repeated_winner_threshold": 0.50,
-            "window_size": 20,
-            "risk_cutoffs": {
-                "critical": 80,
-                "high": 51,
-                "medium": 26,
-                "low": 0
-            }
+            "method": best_cal_method,
+            "validation_brier_score": round(val_brier, 4),
+            "test_brier_before_calibration": xgb_uncal_metrics["brier_score"],
+            "test_brier_after_calibration": xgb_cal_metrics["brier_score"],
+            "test_log_loss_before": xgb_uncal_metrics["log_loss"],
+            "test_log_loss_after": xgb_cal_metrics["log_loss"],
         },
+        "metrics": {
+            "xgboost": {
+                **xgb_cal_metrics,
+                "cv_auc_mean": round(cv_auc_mean, 4),
+                "cv_auc_std": round(cv_auc_std, 4),
+                "cv_f1_mean": round(cv_f1_mean, 4),
+                "cv_f1_std": round(cv_f1_std, 4),
+            },
+            "xgboost_uncalibrated": xgb_uncal_metrics,
+            "logistic_regression": lr_metrics,
+            "random_forest": rf_metrics,
+        },
+        "per_anomaly_evaluation": per_anomaly_eval,
+        "best_model": "xgboost",
         "hyperparameters": {
-            "n_estimators": 150,
+            "n_estimators": 300,
             "max_depth": 4,
-            "learning_rate": 0.08,
-            "subsample": 0.85,
-            "colsample_bytree": 0.85,
-        }
+            "learning_rate": 0.05,
+            "subsample": 0.80,
+            "colsample_bytree": 0.80,
+            "scale_pos_weight": round(scale_pos, 3),
+            "early_stopping_rounds": 20,
+        },
+        "risk_cutoffs": {
+            "critical": 76,
+            "high": 51,
+            "medium": 26,
+            "low": 0,
+        },
+        "inference_note": (
+            "Training and live inference share app.services.feature_pipeline. "
+            "Probabilities are calibrated on the validation split, and local explanations "
+            "use exact TreeSHAP contributions from the underlying XGBoost booster."
+        ),
     }
 
-    with open(META_PATH, "w", encoding="utf-8") as f:
-        json.dump(metadata, f, indent=2)
-    logger.info("Model metadata written successfully to %s", META_PATH)
+    if save:
+        with open(META_PATH, "w", encoding="utf-8") as f:
+            json.dump(metadata, f, indent=2)
+        logger.info("Saved metadata -> %s", META_PATH)
 
-    # Also save the generated feature columns into labeled_dataset.csv so it's fully enriched
-    for col in FEATURE_COLS:
-        df[col] = X[col]
-    df.to_csv(DATA_PATH, index=False)
-    logger.info("Enriched labeled_dataset.csv with all 7 computed feature columns.")
-    logger.info("Model training pipeline completed successfully!")
+    return metadata
 
 
 if __name__ == "__main__":
-    train()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-save", action="store_true", help="Run training without saving artifacts")
+    args = parser.parse_args()
+    train(save=not args.no_save)

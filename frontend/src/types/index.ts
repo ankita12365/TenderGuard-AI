@@ -4,17 +4,17 @@ export type UserRole = "admin" | "auditor";
 
 export interface AuthUser {
   id: string; name: string; email: string;
-  role: UserRole; token: string;
+  role: UserRole; token?: string;
 }
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
-export type RiskCategory   = "low" | "medium" | "high" | "critical";
-export type TenderStatus   = "open" | "closed" | "awarded" | "cancelled";
-export type ReviewStatus   = "pending" | "reviewed" | "escalated";
+export type RiskCategory = "low" | "medium" | "high" | "critical";
+export type TenderStatus = "open" | "closed" | "awarded" | "cancelled";
+export type ReviewStatus = "pending" | "reviewed" | "escalated";
 export type TenderCategory =
   | "construction" | "it_services" | "consulting" | "supplies"
-  | "healthcare"   | "infrastructure" | "education" | "defence" | "other";
+  | "healthcare" | "infrastructure" | "education" | "defence" | "other";
 
 // ─── Tender ───────────────────────────────────────────────────────────────────
 
@@ -41,9 +41,9 @@ export interface TenderRead extends TenderListItem {
 }
 
 export type TenderCreate = Pick<TenderRead,
-  "title"|"department"|"estimated_value"|"currency"|
-  "published_date"|"deadline"|"category"|"description"|
-  "source_document_url"|"status"
+  "title" | "department" | "estimated_value" | "currency" |
+  "published_date" | "deadline" | "category" | "description" |
+  "source_document_url" | "status"
 >;
 
 // ─── Bid ─────────────────────────────────────────────────────────────────────
@@ -65,6 +65,8 @@ export interface Vendor {
 
 export interface VendorSummary extends Vendor {
   total_bids: number; wins: number; win_rate: number;
+  risk_category?: string;
+  flagged_ties_count?: number;
 }
 
 export interface VendorBidOut {
@@ -164,7 +166,15 @@ export interface SimilarCase {
   diff: number;
 }
 
-export type IngestSheetType = "tenders" | "bids" | "vendors" | "auto";
+export type IngestSheetType =
+  | "tenders"
+  | "bids"
+  | "vendors"
+  | "vendor_relationships"
+  | "historical_awards"
+  | "multi_sheet"
+  | "pdf"
+  | "auto";
 
 export interface IngestSummary {
   source_file: string;
@@ -172,26 +182,91 @@ export interface IngestSummary {
   accepted_tenders: number;
   accepted_bids: number;
   accepted_vendors: number;
+  accepted_relationships?: number;
   quarantined_rows: number;
   quarantine_ids: number[];
   errors: string[];
   analysis?: Record<string, any>;
   activity_id?: number;
+  batch_id?: string;
+  file_hash?: string;
+  provenance?: string;
+  status?: string;
+  progress_pct?: number;
+  duplicate_skipped?: boolean;
 }
 
 export interface IngestHistoryItem {
   id: number;
+  batch_id?: string;
   source_file: string;
   sheet: string;
+  file_hash?: string;
+  provenance?: string;
+  status?: string;
+  progress_pct?: number;
   total_rows: number;
   accepted_tenders: number;
   accepted_bids: number;
   accepted_vendors: number;
+  accepted_relationships?: number;
   quarantined_rows: number;
   quarantine_ids: number[];
   analysis?: Record<string, any>;
   created_at: string;
   actor: string;
+}
+
+export interface IngestPreviewResponse {
+  filename: string;
+  kind: string;
+  sheet_type: string;
+  available_sheets: string[];
+  total_rows: number;
+  columns: string[];
+  expected_columns: string[];
+  required_columns: string[];
+  missing_required_columns: string[];
+  suggested_mapping: Record<string, string>;
+  sample_rows: Record<string, any>[];
+  file_hash: string;
+  already_imported: boolean;
+  existing_batch_id?: string | null;
+}
+
+export interface PdfFieldCandidate {
+  field: string;
+  value: any;
+  confidence: number;
+  source_text: string;
+  page?: number | null;
+}
+
+export interface PdfPreviewResponse {
+  filename: string;
+  file_hash: string;
+  file_size_bytes: number;
+  extraction_method: string;
+  pages: number;
+  error?: string | null;
+  fields: PdfFieldCandidate[];
+  nlp_summary: string;
+  text_preview: string;
+  page_texts: Array<{ page: number; text: string }>;
+  requires_manual_confirmation: boolean;
+}
+
+export interface QuarantineRecord {
+  id: number;
+  source_file?: string | null;
+  source_row?: number | null;
+  entity_type: string;
+  raw_data: Record<string, any>;
+  reason: string;
+  reason_detail?: string | null;
+  status: "pending" | "resolved" | "rejected";
+  created_at?: string | null;
+  resolved_at?: string | null;
 }
 
 export interface IngestStatsResponse {
@@ -233,6 +308,7 @@ export interface CollusionNode {
   wins_count: number;
   win_rate: number;
   degree: number;
+  degree_centrality?: number;
   risk_score: number;
   risk_category: RiskCategory;
 }
@@ -242,11 +318,17 @@ export interface CollusionLink {
   target: number;
   co_bid_count: number;
   weight: number;
+  jaccard_similarity?: number;
   shared_director: boolean;
   shared_address: boolean;
   shared_bank: boolean;
   temporal_drift_score: number;
   is_collusive_flag: boolean;
+  relationship_type?: string;
+  evidence_source?: "observed" | "inferred";
+  confidence?: number;
+  observation_date?: string | null;
+  shared_tender_ids?: number[];
 }
 
 export interface EmergingCartel {
@@ -254,8 +336,10 @@ export interface EmergingCartel {
   vendor_b: { id: number; name: string };
   co_bid_count: number;
   drift_score: number;
+  jaccard_similarity?: number;
   shared_director: boolean;
   shared_address: boolean;
+  evidence_source?: string;
   risk_tier: "CRITICAL" | "HIGH";
   recommended_action: string;
 }
@@ -268,6 +352,23 @@ export interface CollusionNetworkResponse {
   total_edges: number;
   total_communities: number;
   emergent_cartels_count: number;
+  bipartite_stats?: {
+    vendor_nodes: number;
+    tender_nodes: number;
+    bipartite_edges: number;
+    observed_edges: number;
+    inferred_edges: number;
+  };
+  departments?: string[];
+}
+
+export interface CollusionExploreResponse {
+  start_vendor_id: number;
+  mode: "bfs" | "dfs";
+  max_depth: number;
+  traversal_order: Array<{ vendor_id: number; name: string; depth: number; parent_id?: number | null }>;
+  layers: Record<string, number[]>;
+  edges: CollusionLink[];
 }
 
 // ─── Novelty 2: Prescriptive Counterfactual ──────────────────────────────────
@@ -387,7 +488,7 @@ export interface SimulationResult {
   summary: string;
 }
 
-// ─── Novelty 5: Cryptographic Blockchain Ledger ──────────────────────────────
+// ─── Tamper-Evident Audit Ledger ──────────────────────────────────────────────
 
 export interface AuditBlock {
   id: number;
@@ -447,15 +548,34 @@ export interface ModelMetadata {
 export interface ReviewQueueItem {
   assessment_id: number;
   tender_id: number;
-  reference_number: string;
+  reference_number?: string;
   title: string;
-  department: string;
+  tender_title?: string;
+  department?: string | null;
   estimated_value?: number;
-  winning_vendor: string;
+  winning_vendor?: string;
   risk_score: number;
-  risk_category: RiskCategory;
+  risk_category: RiskCategory | "insufficient_data";
   review_status: string;
-  reviewer_notes: string;
+  priority?: "critical" | "high" | "medium" | "low";
+  assigned_to?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  decision_rationale?: string | null;
+  evidence_links?: string[];
+  decision_history?: Array<{
+    status: string;
+    priority?: string;
+    assigned_to?: string | null;
+    rationale?: string;
+    actor: string;
+    timestamp: string;
+  }>;
+  notes?: Array<{ text: string; author: string; created_at?: string }>;
+  reviewer_notes?: string;
+  generated_at?: string;
+  days_ago?: number;
+  flagged_factors?: string[];
   created_at?: string;
 }
 
@@ -498,3 +618,4 @@ export interface HealthResponse {
 export interface ApiError {
   detail: string;
 }
+

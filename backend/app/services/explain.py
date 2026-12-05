@@ -64,6 +64,7 @@ _FACTOR_LABELS: dict[str, str] = {
     "bid_rotation":           "Bid Rotation",
     "cover_bidding":          "Cover Bidding",
     "complementary_bidding":  "Complementary Bidding",
+    "collusion_emergence":    "Collusion Emergence",
 }
 
 _RELATIONSHIP_TYPE_LABELS: dict[str, str] = {
@@ -181,6 +182,15 @@ def _describe_complementary_bidding(detail: dict[str, Any], sub_score: float) ->
     return f"{count} pair(s) of bids submitted with near-identical pricing ({diff:.2f}% spread)."
 
 
+def _describe_collusion_emergence(detail: dict[str, Any], sub_score: float) -> str:
+    if not detail.get("available", True):
+        return detail.get("reason", "Insufficient co-bidding history for emergence analysis.")
+    if sub_score < 10:
+        return "No accelerating co-bidding frequency detected among participating vendors."
+    pairs = detail.get("pairs_evaluated", 0)
+    return f"Accelerating co-bidding frequency detected across {pairs} vendor pair(s) (emergence score {sub_score:.1f}/100)."
+
+
 # ---------------------------------------------------------------------------
 # Summary sentence builder
 # ---------------------------------------------------------------------------
@@ -202,46 +212,46 @@ def _build_summary_sentence(
     """
     cat_upper = risk_category.capitalize()
 
+    if risk_category == "insufficient_data":
+        return (
+            "Insufficient data to compute a reliable risk assessment — "
+            "at least 2 submitted bids and core tender metadata are required."
+        )
+
     if composite < 10:
         return (
             f"This tender scored Low Risk ({composite:.0f}/100) — "
-            f"no significant anomalies were detected across price, "
+            f"no significant statistical anomalies were detected across price, "
             f"vendor win patterns, or bidder relationships."
         )
 
     # Primary factor (highest contribution)
     primary = factors[0] if factors else None
-    secondary = factors[1] if len(factors) > 1 and factors[1].contribution >= 5 else None
+    secondary = factors[1] if len(factors) > 1 and factors[1].contribution >= 3 else None
+
+    def _phrase_for(factor: FactorBreakdown) -> str:
+        fn = factor.factor
+        if fn == "price_anomaly":
+            return _extract_price_phrase(factor) or factor.description
+        if fn == "repeated_winner":
+            return _extract_winner_phrase(factor, department) or factor.description
+        if fn == "vendor_relation":
+            return _extract_relation_phrase(factor) or factor.description
+        if fn == "bid_rotation":
+            return "cyclical award rotation across recurring vendors"
+        if fn == "cover_bidding":
+            return "tightly clustered losing bids near the winning amount"
+        if fn == "complementary_bidding":
+            return "near-identical symmetric pricing across competing bids"
+        if fn == "collusion_emergence":
+            return "accelerating co-bidding frequency among participants"
+        return factor.description
 
     parts: list[str] = []
-
     if primary:
-        fname = primary.factor
-
-        if fname == "price_anomaly":
-            d = primary.description
-            # Try to extract the concrete number
-            pct_phrase = _extract_price_phrase(primary)
-            parts.append(pct_phrase or d)
-
-        elif fname == "repeated_winner":
-            d      = primary.description
-            # Extract win rate if available
-            phrase = _extract_winner_phrase(primary, department)
-            parts.append(phrase or d)
-
-        elif fname == "vendor_relation":
-            phrase = _extract_relation_phrase(primary)
-            parts.append(phrase or primary.description)
-
+        parts.append(_phrase_for(primary))
     if secondary:
-        fname = secondary.factor
-        if fname == "price_anomaly":
-            parts.append(_extract_price_phrase(secondary) or "a price anomaly")
-        elif fname == "repeated_winner":
-            parts.append(_extract_winner_phrase(secondary, department) or "vendor win concentration")
-        elif fname == "vendor_relation":
-            parts.append(_extract_relation_phrase(secondary) or "connected bidders")
+        parts.append(_phrase_for(secondary))
 
     # Join with "and" if two parts
     if len(parts) == 2:
@@ -249,9 +259,9 @@ def _build_summary_sentence(
     elif parts:
         reasons = parts[0]
     else:
-        reasons = "multiple risk signals"
+        reasons = "multiple risk indicators"
 
-    intro = "primarily due to" if composite >= 26 else "due to minor signals including"
+    intro = "primarily due to" if composite >= 26 else "due to minor indicators including"
 
     title_clause = ""
     if tender_title:
@@ -260,7 +270,7 @@ def _build_summary_sentence(
 
     return (
         f"This tender{title_clause} was flagged {cat_upper} Risk "
-        f"(score {composite:.0f}/100) {intro} {reasons}."
+        f"(score {composite:.0f}/100) {intro} {reasons}; manual audit verification is recommended."
     )
 
 
@@ -350,6 +360,7 @@ def build_explanation(
     factor_names = [
         "price_anomaly", "repeated_winner", "vendor_relation",
         "bid_rotation", "cover_bidding", "complementary_bidding",
+        "collusion_emergence",
     ]
     # Filter to factors that exist in sub_scores or default to present ones
     present_factors = [f for f in factor_names if f in sub_scores] or factor_names[:3]
@@ -374,6 +385,8 @@ def build_explanation(
             desc = _describe_cover_bidding(detail_d, raw_sub)
         elif fname == "complementary_bidding":
             desc = _describe_complementary_bidding(detail_d, raw_sub)
+        elif fname == "collusion_emergence":
+            desc = _describe_collusion_emergence(detail_d, raw_sub)
         else:
             desc = f"{fname.replace('_', ' ').capitalize()} indicator score {raw_sub:.1f}"
 

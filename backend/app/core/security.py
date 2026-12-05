@@ -12,26 +12,78 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.database import get_db
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "tenderguard-ai-secure-jwt-hmac-sha256-key-2026")
+_raw_secret = (settings.JWT_SECRET_KEY or os.environ.get("JWT_SECRET_KEY", "")).strip()
+_is_prod = (settings.ENVIRONMENT or os.environ.get("ENVIRONMENT", "")).lower() == "production"
+if not _raw_secret or _raw_secret == "change-me-to-a-random-64-char-hex-string-in-production":
+    if _is_prod:
+        raise RuntimeError("JWT_SECRET_KEY environment variable must be set to a strong secret in production.")
+    import secrets as _secrets_mod
+    _raw_secret = _secrets_mod.token_hex(32)
+    import logging as _log_mod
+    _log_mod.getLogger(__name__).warning(
+        "JWT_SECRET_KEY not set — generated ephemeral per-process development secret."
+    )
+SECRET_KEY = _raw_secret
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 12  # 12 hours
+SESSION_COOKIE_NAME = "tg_session"
+SESSION_MAX_AGE_SECONDS = ACCESS_TOKEN_EXPIRE_MINUTES * 60
+
+# ---------------------------------------------------------------------------
+# Login rate-limiting (in-memory sliding window, per IP)
+# ---------------------------------------------------------------------------
+import threading as _threading
+from collections import defaultdict as _defaultdict
+
+_LOGIN_LOCK = _threading.Lock()
+_LOGIN_ATTEMPTS: dict[str, list[float]] = _defaultdict(list)
+LOGIN_MAX_ATTEMPTS = 10        # per window
+LOGIN_WINDOW_SECONDS = 60 * 15 # 15 minutes
+
+
+def check_login_rate_limit(ip: str) -> None:
+    """Raise 429 if this IP has exceeded LOGIN_MAX_ATTEMPTS in LOGIN_WINDOW_SECONDS."""
+    import time as _time
+    now = _time.time()
+    with _LOGIN_LOCK:
+        window = now - LOGIN_WINDOW_SECONDS
+        _LOGIN_ATTEMPTS[ip] = [t for t in _LOGIN_ATTEMPTS[ip] if t > window]
+        if len(_LOGIN_ATTEMPTS[ip]) >= LOGIN_MAX_ATTEMPTS:
+            from fastapi import HTTPException, status
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many login attempts. Try again in {LOGIN_WINDOW_SECONDS // 60} minutes.",
+                headers={"Retry-After": str(LOGIN_WINDOW_SECONDS)},
+            )
+        _LOGIN_ATTEMPTS[ip].append(now)
+
+
+def clear_login_attempts(ip: str) -> None:
+    """Clear rate-limit counter on successful login."""
+    with _LOGIN_LOCK:
+        _LOGIN_ATTEMPTS.pop(ip, None)
 
 security_scheme = HTTPBearer(auto_error=False)
 
 
 class TokenPayload(BaseModel):
-    sub: str       # email
-    name: str      # full name
-    role: str      # "admin" | "auditor"
-    exp: int       # expiration epoch timestamp
-    iat: int       # issued at epoch timestamp
+    sub: str                   # email
+    name: str                  # full name
+    role: str                  # "admin" | "auditor"
+    exp: int                   # expiration epoch timestamp
+    iat: int                   # issued at epoch timestamp
+    sid: Optional[str] = None  # server-side session ID
 
 
 # ---------------------------------------------------------------------------
@@ -122,27 +174,104 @@ def verify_token(token: str) -> Optional[TokenPayload]:
 
 
 # ---------------------------------------------------------------------------
-# FastAPI RBAC Dependencies
+# Cookie Helpers & FastAPI RBAC Dependencies
 # ---------------------------------------------------------------------------
-async def get_current_user(
+def set_session_cookie(response: Response, token: str) -> None:
+    """Attach an HttpOnly, SameSite=Lax session cookie to the response."""
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=SESSION_MAX_AGE_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_prod,
+        path="/",
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    """Clear the HttpOnly session cookie."""
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        httponly=True,
+        samesite="lax",
+        secure=_is_prod,
+        path="/",
+    )
+
+
+def _validate_session_if_present(payload: TokenPayload, db: Session) -> None:
+    """Verify server-side session is active (not revoked or expired) when `sid` is present."""
+    if not payload.sid:
+        return
+    from app.models.user_session import UserSession
+    sess = db.query(UserSession).filter(UserSession.session_id == payload.sid).first()
+    now = datetime.now(timezone.utc)
+    if not sess or sess.revoked_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session has been revoked. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    exp = sess.expires_at
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if exp <= now:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    last_seen = sess.last_seen_at
+    if last_seen is not None:
+        if last_seen.tzinfo is None:
+            last_seen = last_seen.replace(tzinfo=timezone.utc)
+        if (now - last_seen).total_seconds() >= 60:
+            sess.last_seen_at = now
+            db.commit()
+
+
+async def get_optional_current_user(
+    request: Request,
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
+    db: Session = Depends(get_db),
+) -> Optional[TokenPayload]:
+    """Extract and validate JWT from Bearer header or HttpOnly session cookie, returning None if absent/invalid."""
+    raw_token = auth.credentials if (auth and auth.credentials) else request.cookies.get(SESSION_COOKIE_NAME)
+    if not raw_token:
+        return None
+    payload = verify_token(raw_token)
+    if not payload:
+        return None
+    try:
+        _validate_session_if_present(payload, db)
+    except HTTPException:
+        return None
+    return payload
+
+
+async def get_current_user(
+    request: Request,
+    auth: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
+    db: Session = Depends(get_db),
 ) -> TokenPayload:
-    """Dependency extracting and validating JWT Bearer token."""
-    if not auth or not auth.credentials:
-        # Default mock auditor in development if no token provided, but enforce for protected routes
+    """Dependency extracting and validating JWT from Bearer header or HttpOnly session cookie."""
+    raw_token = auth.credentials if (auth and auth.credentials) else request.cookies.get(SESSION_COOKIE_NAME)
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication token required or session expired.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    payload = verify_token(auth.credentials)
+    payload = verify_token(raw_token)
     if not payload:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    _validate_session_if_present(payload, db)
     return payload
 
 

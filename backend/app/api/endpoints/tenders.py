@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import TokenPayload, get_current_user, require_admin
 from app.models.tender import Tender
 from app.schemas.tender import TenderCreate, TenderRead, TenderListItem, TenderUpdate
 from app.schemas.nlp import TenderNLPResponse, NLPResult
@@ -49,6 +50,7 @@ def list_tenders(
     limit:    int = Query(20, ge=1, le=200),
     category: Optional[str] = Query(None),
     db:       Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
 ):
     """Paginated list of tenders (lightweight)."""
     q = db.query(Tender)
@@ -58,7 +60,11 @@ def list_tenders(
 
 
 @router.get("/{tender_id}/nlp", response_model=TenderNLPResponse)
-def get_tender_nlp(tender_id: int, db: Session = Depends(get_db)):
+def get_tender_nlp(
+    tender_id: int,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
     """
     Return the stored NLP extraction result for a tender.
 
@@ -91,7 +97,11 @@ def get_tender_nlp(tender_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{tender_id}", response_model=TenderRead)
-def get_tender(tender_id: int, db: Session = Depends(get_db)):
+def get_tender(
+    tender_id: int,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
     tender = db.query(Tender).filter(Tender.id == tender_id).first()
     if not tender:
         raise HTTPException(status_code=404, detail="Tender not found")
@@ -99,7 +109,11 @@ def get_tender(tender_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=TenderRead, status_code=201)
-def create_tender(payload: TenderCreate, db: Session = Depends(get_db)):
+def create_tender(
+    payload: TenderCreate,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(require_admin),
+):
     tender = Tender(**payload.model_dump())
     db.add(tender)
     db.flush()          # get tender.id before NLP
@@ -112,7 +126,12 @@ def create_tender(payload: TenderCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/{tender_id}", response_model=TenderRead)
-def update_tender(tender_id: int, payload: TenderUpdate, db: Session = Depends(get_db)):
+def update_tender(
+    tender_id: int,
+    payload: TenderUpdate,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(require_admin),
+):
     tender = db.query(Tender).filter(Tender.id == tender_id).first()
     if not tender:
         raise HTTPException(status_code=404, detail="Tender not found")

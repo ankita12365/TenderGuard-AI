@@ -43,10 +43,15 @@ class RiskAssessment(Base):
     explanation_json = Column(Text, nullable=True)                  # JSON object
 
     # ── Auditor workflow fields ────────────────────────────────────────────
-    review_status    = Column(String(20), nullable=True)            # "pending"|"reviewed"|"escalated"
-    notes            = Column(Text, nullable=True)                  # auditor free-text notes (JSON array)
-    reviewed_at      = Column(DateTime(timezone=True), nullable=True)
-    reviewed_by      = Column(String(200), nullable=True)
+    review_status      = Column(String(30), nullable=True)            # "pending"|"FLAGGED_FOR_AUDIT"|"UNDER_INVESTIGATION"|"CLEARED"|"ESCALATED_TO_ACB"|"DISMISSED"
+    priority           = Column(String(20), nullable=True, default="medium")
+    assigned_to        = Column(String(200), nullable=True)
+    notes              = Column(Text, nullable=True)                  # auditor free-text notes (JSON array)
+    evidence_links     = Column(Text, nullable=True)                  # JSON array of evidence references
+    decision_rationale = Column(Text, nullable=True)
+    decision_history   = Column(Text, nullable=True)                  # JSON array of audit decisions
+    reviewed_at        = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by        = Column(String(200), nullable=True)
 
     # ── Relationships ─────────────────────────────────────────────────────
     tender           = relationship("Tender", back_populates="risk_assessments")

@@ -121,7 +121,7 @@ export default function BidRiggingSimulator() {
         <div>
           <div className="flex items-center gap-2 mb-2 flex-wrap">
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
-              Patent Novelty Claim 4
+              Simulation Lab
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex items-center gap-1">
               <Sparkles size={11} /> Adversarial Stress-Testing Lab
@@ -450,3 +450,4 @@ export default function BidRiggingSimulator() {
     </div>
   );
 }
+

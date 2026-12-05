@@ -10,7 +10,7 @@ import type { ReviewQueueItem } from "@/types";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import ErrorBanner from "@/components/ErrorBanner";
 import RiskBadge from "@/components/RiskBadge";
-import ExaminerDemoBanner, { type DemoScript } from "@/components/ExaminerDemoBanner";
+import InvestigationWorkflowModal, { type InvestigationData } from "@/components/InvestigationWorkflowModal";
 import { Link } from "react-router-dom";
 
 export default function ReviewQueue() {
@@ -59,18 +59,22 @@ export default function ReviewQueue() {
     return items.filter(i => selectedDept === "ALL" || i.department === selectedDept);
   }, [items, selectedDept]);
 
-  const handleUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedItem) return;
+  const handleUpdate = async (data: InvestigationData) => {
     try {
       setUpdating(true);
-      await updateTenderReviewStatus(selectedItem.tender_id, actionStatus, caseNotes);
-      toast.success(`Tender #${selectedItem.tender_id} status updated to ${actionStatus}`);
+      await updateTenderReviewStatus(data.tender_id, data.status, data.case_notes, {
+        priority: data.priority,
+        assigned_to: data.assigned_to,
+        evidence_links: data.evidence_links,
+        decision_rationale: data.decision_rationale,
+      });
+      toast.success(`Tender #${data.tender_id} investigation updated: ${data.status}`);
       setSelectedItem(null);
       setCaseNotes("");
       await loadQueue();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Update failed");
+      throw e;
     } finally {
       setUpdating(false);
     }
@@ -112,15 +116,6 @@ export default function ReviewQueue() {
     return list.filter(i => i.review_status === st).length;
   };
 
-  const REVIEW_QUEUE_DEMO_SCRIPT: DemoScript = {
-    pageTitle: "Auditor Triage & Human-in-the-Loop Case Management",
-    badge: "Human-in-the-Loop AI",
-    whatIsDone: "The system automatically prioritized tenders by risk score and queued them for human auditor review. We selected the top critical tender and opened the case disposition modal to record statutory audit notes.",
-    whyDone: "AI should never make unilateral black-box decisions that disqualify vendors or cancel contracts without human oversight. Statutory procurement law requires human-in-the-loop audit justification.",
-    useAndImpact: "Enables procurement inspectors to review AI-flagged tenders, mark them as 'Under Investigation' or 'Escalated to Vigilance', and create a legally compliant audit paper trail.",
-    examinerScript: "Respected examiners, in high-stakes public governance, AI must remain Human-in-the-Loop. In our Review Queue, the XGBoost engine automatically triages contracts into priority buckets based on composite severity. Auditors can review the flag breakdown, update the statutory disposition (e.g. Under Investigation, Cleared, Escalated), and append signed case notes which are immediately committed to our SHA-256 blockchain ledger.",
-  };
-
   const handleRunDemo = () => {
     setFilterStatus("ALL");
     setSelectedDept("ALL");
@@ -135,12 +130,6 @@ export default function ReviewQueue() {
 
   return (
     <div className="space-y-6">
-      {/* 1-Click Examiner Demo Banner */}
-      <ExaminerDemoBanner
-        script={REVIEW_QUEUE_DEMO_SCRIPT}
-        onRunDemo={handleRunDemo}
-      />
-
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-surface-200 dark:border-navy-800">
         <div>
@@ -156,7 +145,7 @@ export default function ReviewQueue() {
             Auditor Investigation Review Queue
           </h1>
           <p className="text-sm text-surface-500 dark:text-navy-400 mt-0.5">
-            Prioritized case review workbench for tenders exhibiting Critical and High risk scores, with blockchain-audited statutory status transitions.
+            Prioritized case review workbench for tenders exhibiting Critical and High risk scores, with audit-ledger-sealed statutory status transitions.
           </p>
         </div>
 
@@ -219,7 +208,7 @@ export default function ReviewQueue() {
                 const score = Math.round(t.risk_score <= 1.0 ? t.risk_score * 100 : t.risk_score);
                 return (
                   <option key={t.tender_id} value={t.tender_id.toString()}>
-                    #{t.tender_id} - {t.tender_title.slice(0, 32)}... [{score}%]
+                    #{t.tender_id} - {(t.tender_title ?? t.title ?? "").slice(0, 32)}... [{score}%]
                   </option>
                 );
               })}
@@ -320,10 +309,13 @@ export default function ReviewQueue() {
                 </div>
 
                 <div className="flex items-center gap-3 flex-shrink-0">
-                  <RiskBadge level={item.risk_category} score={item.risk_score} />
+                  <RiskBadge
+                    level={item.risk_category === "insufficient_data" ? "low" : item.risk_category}
+                    score={item.risk_score}
+                  />
 
                   <button
-                    onClick={() => { setSelectedItem(item); setCaseNotes(item.reviewer_notes); }}
+                    onClick={() => { setSelectedItem(item); setCaseNotes(item.reviewer_notes || ""); }}
                     className="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-all shadow-sm"
                   >
                     Action Case
@@ -347,75 +339,14 @@ export default function ReviewQueue() {
         </div>
       )}
 
-      {/* Case Action Modal */}
+      {/* Enhanced Investigation Workflow Modal */}
       <AnimatePresence>
         {selectedItem && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-surface-50 dark:bg-navy-900 border border-surface-200 dark:border-navy-800 rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-surface-200 dark:border-navy-800">
-                <h3 className="text-sm font-bold text-surface-900 dark:text-white">
-                  Statutory Case Action — Tender #{selectedItem.tender_id}
-                </h3>
-                <button onClick={() => setSelectedItem(null)} className="text-surface-400 hover:text-white">
-                  <X size={16} />
-                </button>
-              </div>
-
-              <form onSubmit={handleUpdate} className="space-y-4 text-xs">
-                <div>
-                  <label className="font-semibold text-surface-700 dark:text-navy-300 block mb-1">
-                    Select New Statutory Status
-                  </label>
-                  <select
-                    value={actionStatus}
-                    onChange={e => setActionStatus(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-navy-950 border border-surface-200 dark:border-navy-800 text-surface-900 dark:text-white font-bold"
-                  >
-                    <option value="UNDER_INVESTIGATION">UNDER_INVESTIGATION (Inquest active)</option>
-                    <option value="ESCALATED_TO_ACB">ESCALATED_TO_ACB (Forwarded to Anti-Corruption Bureau)</option>
-                    <option value="CLEARED">CLEARED (Legitimate market explanation documented)</option>
-                    <option value="FLAGGED_FOR_AUDIT">FLAGGED_FOR_AUDIT (Pending review)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-semibold text-surface-700 dark:text-navy-300 block mb-1">
-                    Investigator Case Notes (Committed to Blockchain Ledger)
-                  </label>
-                  <textarea
-                    rows={4}
-                    required
-                    value={caseNotes}
-                    onChange={e => setCaseNotes(e.target.value)}
-                    placeholder="Document evidentiary findings, subpoena records, or statutory justification..."
-                    className="w-full p-3 rounded-xl bg-white dark:bg-navy-950 border border-surface-200 dark:border-navy-800 text-surface-900 dark:text-white resize-none"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedItem(null)}
-                    className="px-4 py-2 rounded-xl bg-surface-200 dark:bg-navy-800 text-surface-700 dark:text-navy-300 font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={updating}
-                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold"
-                  >
-                    {updating ? "Committing..." : "Commit Action to Ledger"}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
+          <InvestigationWorkflowModal
+            item={selectedItem}
+            onClose={() => setSelectedItem(null)}
+            onSubmit={handleUpdate}
+          />
         )}
       </AnimatePresence>
     </div>

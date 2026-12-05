@@ -12,6 +12,16 @@ import toast from "react-hot-toast";
 import {
   uploadCSV,
   uploadExcel,
+  previewUpload,
+  previewPdf,
+  confirmPdfIngest,
+  downloadTemplate,
+  fetchDemoFiles,
+  downloadDemoFile,
+  fetchQuarantineRecords,
+  exportQuarantineCsv,
+  resolveQuarantineRecord,
+  rollbackIngestJob,
   batchScore,
   fetchAnalyticsSummary,
   fetchIngestHistory,
@@ -21,6 +31,9 @@ import {
 } from "@/services/api";
 import type {
   IngestSheetType,
+  IngestPreviewResponse,
+  PdfPreviewResponse,
+  QuarantineRecord,
   AnalyticsSummary,
   IngestHistoryItem,
   IngestStatsResponse,
@@ -34,16 +47,22 @@ const STORAGE_KEY = "tg_persistent_ingest_history_v2";
 
 const SHEET_LABELS: Record<string, string> = {
   tenders: "Tenders",
-  bids: "Bids",
   vendors: "Vendors",
-  auto: "Auto Detect",
+  bids: "Bids",
+  vendor_relationships: "Relationships",
+  historical_awards: "Historical Awards",
+  multi_sheet: "Multi-Sheet Excel",
+  pdf: "Tender PDF / OCR",
 };
 
 const SHEET_ICONS: Record<string, React.ReactNode> = {
   tenders: <FileText size={15} />,
-  bids: <Gavel size={15} />,
   vendors: <Users size={15} />,
-  auto: <Layers size={15} />,
+  bids: <Gavel size={15} />,
+  vendor_relationships: <Layers size={15} />,
+  historical_awards: <TrendingUp size={15} />,
+  multi_sheet: <FileSpreadsheet size={15} />,
+  pdf: <FileText size={15} />,
 };
 
 const REQUIRED_COLS: Record<string, { col: string; note?: string }[]> = {
@@ -887,6 +906,17 @@ export default function Upload() {
   const [historyFilter, setHistoryFilter] = useState<"all" | IngestSheetType>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedCardId, setExpandedCardId] = useState<number | null>(null);
+  const [provenance, setProvenance] = useState<"user_upload" | "public_dataset" | "verified" | "synthetic">("user_upload");
+  const [previewData, setPreviewData] = useState<IngestPreviewResponse | null>(null);
+  const [columnMapping, setColumnMapping] = useState<Record<string, string>>({});
+  const [pdfPreview, setPdfPreview] = useState<PdfPreviewResponse | null>(null);
+  const [pdfTitle, setPdfTitle] = useState("");
+  const [pdfDept, setPdfDept] = useState("");
+  const [pdfValue, setPdfValue] = useState("");
+  const [demoFiles, setDemoFiles] = useState<Array<{ filename: string; size_bytes: number; kind: string }>>([]);
+  const [quarantineRows, setQuarantineRows] = useState<QuarantineRecord[]>([]);
+  const [editingQuarantineId, setEditingQuarantineId] = useState<number | null>(null);
+  const [quarantineJsonEdit, setQuarantineJsonEdit] = useState("");
 
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -905,10 +935,12 @@ export default function Upload() {
   const refreshAll = async () => {
     setHistoryLoading(true);
     try {
-      const [histData, statsData, anData] = await Promise.all([
+      const [histData, statsData, anData, demos, qRows] = await Promise.all([
         fetchIngestHistory(historyFilter === "all" ? undefined : historyFilter),
         fetchIngestStats(),
         fetchAnalyticsSummary().catch(() => null),
+        fetchDemoFiles().catch(() => ({ files: [] })),
+        fetchQuarantineRecords("pending").catch(() => []),
       ]);
 
       // Unconditionally update history state from backend (even if empty) to keep UI in sync
@@ -918,6 +950,8 @@ export default function Upload() {
       } catch { /* ok */ }
       setStats(statsData);
       if (anData) setAnalytics(anData);
+      setDemoFiles(demos.files || []);
+      setQuarantineRows(qRows);
     } catch (e: unknown) {
       console.error("Failed to load ingestion history/stats:", e);
     } finally {
@@ -929,7 +963,31 @@ export default function Upload() {
     refreshAll();
   }, [historyFilter]);
 
-  const pickFile = (f: File) => setFile(f);
+  const pickFile = async (f: File) => {
+    setFile(f);
+    setPreviewData(null);
+    setPdfPreview(null);
+    setError(null);
+    try {
+      if (f.name.toLowerCase().endsWith(".pdf") || sheet === "pdf") {
+        setSheet("pdf");
+        const p = await previewPdf(f);
+        setPdfPreview(p);
+        const tField = p.fields.find(x => x.field === "title");
+        const dField = p.fields.find(x => x.field === "department");
+        const vField = p.fields.find(x => x.field === "estimated_value");
+        setPdfTitle(String(tField?.value || f.name.replace(/\.pdf$/i, "")));
+        setPdfDept(String(dField?.value || ""));
+        setPdfValue(vField?.value != null ? String(vField.value) : "");
+      } else {
+        const p = await previewUpload(f, sheet);
+        setPreviewData(p);
+        setColumnMapping(p.suggested_mapping || {});
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to preview file");
+    }
+  };
 
   const handleDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -943,39 +1001,35 @@ export default function Upload() {
     setLoading(true);
     setError(null);
     try {
+      if (sheet === "pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+        const created = await confirmPdfIngest(file, {
+          title: pdfTitle.trim() || file.name,
+          department: pdfDept.trim() || undefined,
+          estimated_value: pdfValue ? Number(pdfValue) : undefined,
+          provenance,
+        });
+        toast.success(`PDF Tender #${created.id} confirmed and imported!`);
+        setFile(null);
+        setPdfPreview(null);
+        if (inputRef.current) inputRef.current.value = "";
+        refreshAll();
+        return;
+      }
+
       const isExcel = /\.(xlsx|xls)$/i.test(file.name);
-      const summary = isExcel ? await uploadExcel(file, sheet) : await uploadCSV(file, sheet);
-      const accepted = summary.accepted_tenders + summary.accepted_bids + summary.accepted_vendors;
+      const opts = { provenance, columnMapping, idempotentSkip: true };
+      const summary = isExcel ? await uploadExcel(file, sheet, opts) : await uploadCSV(file, sheet, opts);
+      const accepted = summary.accepted_tenders + summary.accepted_bids + summary.accepted_vendors + (summary.accepted_relationships || 0);
 
-      // Construct immediate history item to update state & localStorage without delay
-      const newItem: IngestHistoryItem = {
-        id: summary.activity_id || Date.now(),
-        source_file: file.name,
-        sheet: sheet,
-        total_rows: summary.total_rows,
-        accepted_tenders: summary.accepted_tenders,
-        accepted_bids: summary.accepted_bids,
-        accepted_vendors: summary.accepted_vendors,
-        quarantined_rows: summary.quarantined_rows,
-        quarantine_ids: summary.quarantine_ids || [],
-        analysis: summary.analysis,
-        created_at: new Date().toISOString(),
-        actor: "admin",
-      };
+      if (summary.duplicate_skipped) {
+        toast.success(`Duplicate file detected (batch ${summary.batch_id}) — skipped re-import.`);
+      } else {
+        toast.success(`${accepted} rows imported · ${summary.quarantined_rows} quarantined`);
+      }
 
-      setHistory(prev => {
-        const updated = [newItem, ...prev.filter(x => x.id !== newItem.id)];
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(updated)); } catch { /* ok */ }
-        return updated;
-      });
-
-      toast.success(`${accepted} rows imported · ${summary.quarantined_rows} quarantined`);
       setFile(null);
+      setPreviewData(null);
       if (inputRef.current) inputRef.current.value = "";
-
-      setExpandedCardId(newItem.id);
-
-      // Refresh persistent history and stats in background
       refreshAll();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Upload failed.";
@@ -986,11 +1040,11 @@ export default function Upload() {
     }
   };
 
-  const handleBatchScore = async (_tenderIds?: number[]) => {
+  const handleBatchScore = async (tenderIds?: number[]) => {
     setScoring(true);
     try {
-      const r = await batchScore();
-      toast.success(r.message || `Scored ${r.scored_count} tenders.`);
+      const r = await batchScore(tenderIds);
+      toast.success(`Scored ${r.scored} tender(s) (${r.skipped} skipped).`);
       await refreshAll();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "Scoring failed.");
@@ -1098,14 +1152,29 @@ export default function Upload() {
       {/* Upload card */}
       <motion.div variants={fadeUp} initial="hidden" animate="visible" className="card-elevated space-y-5 relative z-10 backdrop-blur-md">
         <div>
-          <label className="label">Select Dataset Target</label>
-          <div className="flex gap-2.5 flex-wrap">
-            {(["tenders", "bids", "vendors"] as IngestSheetType[]).map(s => (
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <label className="label mb-0">Select Import Target</label>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-surface-500">Provenance:</span>
+              <select
+                value={provenance}
+                onChange={(e) => setProvenance(e.target.value as any)}
+                className="input py-1 px-2 text-xs w-40"
+              >
+                <option value="user_upload">User Upload</option>
+                <option value="public_dataset">Public Dataset</option>
+                <option value="verified">Verified Record</option>
+                <option value="synthetic">Synthetic Demo</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex gap-2 flex-wrap">
+            {(["tenders", "vendors", "bids", "vendor_relationships", "historical_awards", "multi_sheet", "pdf"] as IngestSheetType[]).map(s => (
               <motion.button
                 key={s}
                 whileTap={{ scale: 0.96 }}
                 onClick={() => setSheet(s)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold border transition-all ${
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
                   sheet === s
                     ? "bg-indigo-600 text-white border-indigo-600 shadow-glow-indigo"
                     : "bg-surface-50 dark:bg-navy-800 text-surface-600 dark:text-navy-300 border-surface-200 dark:border-navy-700 hover:border-indigo-400"
@@ -1115,6 +1184,50 @@ export default function Upload() {
               </motion.button>
             ))}
           </div>
+        </div>
+
+        {/* Templates & Demo Datasets Quick Download Bar */}
+        <div className="p-3.5 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-surface-700 dark:text-navy-200 flex items-center gap-1.5">
+              <Download size={13} className="text-indigo-500" /> Downloadable Templates:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {["tenders", "vendors", "bids", "vendor_relationships", "historical_awards"].map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => downloadTemplate(t, "csv")}
+                  className="px-2 py-1 rounded-lg bg-white dark:bg-navy-900 border border-surface-200 dark:border-navy-700 hover:border-indigo-500 font-mono text-[11px]"
+                >
+                  {t}.csv
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => downloadTemplate("multi_sheet", "xlsx")}
+                className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 font-semibold text-[11px]"
+              >
+                TenderGuard_Procurement_Template.xlsx
+              </button>
+            </div>
+          </div>
+
+          {demoFiles.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-surface-200 dark:border-navy-700">
+              <span className="font-bold text-surface-600 dark:text-navy-300 mr-1">Demo Datasets:</span>
+              {demoFiles.map((df) => (
+                <button
+                  key={df.filename}
+                  type="button"
+                  onClick={() => downloadDemoFile(df.filename)}
+                  className="px-2 py-0.5 rounded bg-surface-100 dark:bg-navy-900 hover:bg-indigo-500/10 border border-surface-200 dark:border-navy-700 text-[10px] font-mono"
+                >
+                  {df.filename}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Dropzone with animated breathing ring */}
@@ -1134,7 +1247,7 @@ export default function Upload() {
           <input
             ref={inputRef}
             type="file"
-            accept=".csv,.xlsx,.xls"
+            accept=".csv,.xlsx,.xls,.pdf"
             onChange={(e: ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; if (f) pickFile(f); }}
             className="hidden"
           />
@@ -1164,20 +1277,101 @@ export default function Upload() {
         </div>
 
         {/* Required columns schema pill tags */}
-        <div className="rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700 p-3.5">
-          <p className="label mb-2">Required schema attributes for {SHEET_LABELS[sheet]}</p>
-          <div className="flex flex-wrap gap-1.5">
-            {REQUIRED_COLS[sheet].map(({ col, note }) => (
-              <span
-                key={col}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-navy-900 border border-surface-200 dark:border-navy-700 text-[11px] font-mono font-semibold text-surface-700 dark:text-navy-300"
-              >
-                {col}
-                {note && <span className="text-[10px] text-surface-400 dark:text-navy-500 font-normal">({note})</span>}
-              </span>
-            ))}
+        {(REQUIRED_COLS[sheet] || []).length > 0 && (
+          <div className="rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700 p-3.5">
+            <p className="label mb-2">Schema attributes for {SHEET_LABELS[sheet] || sheet}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {(REQUIRED_COLS[sheet] || []).map(({ col, note }) => (
+                <span
+                  key={col}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-navy-900 border border-surface-200 dark:border-navy-700 text-[11px] font-mono font-semibold text-surface-700 dark:text-navy-300"
+                >
+                  {col}
+                  {note && <span className="text-[10px] text-surface-400 dark:text-navy-500 font-normal">({note})</span>}
+                </span>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* CSV / Excel File Preview & Column Mapping */}
+        {previewData && (
+          <div className="rounded-xl bg-indigo-500/5 border border-indigo-500/20 p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                File Preview: {previewData.total_rows} rows · Sheets: {previewData.available_sheets.join(", ")}
+              </span>
+              {previewData.already_imported && (
+                <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 font-semibold">
+                  Already imported (batch {previewData.existing_batch_id})
+                </span>
+              )}
+            </div>
+            {previewData.missing_required_columns.length > 0 && (
+              <p className="text-amber-600 dark:text-amber-400 font-semibold">
+                Missing required columns (map below if named differently): {previewData.missing_required_columns.join(", ")}
+              </p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+              {previewData.columns.slice(0, 9).map((col) => (
+                <div key={col} className="flex items-center gap-1.5 bg-white dark:bg-navy-900 px-2 py-1 rounded border border-surface-200 dark:border-navy-700">
+                  <span className="font-mono truncate flex-1">{col}</span>
+                  <span>→</span>
+                  <select
+                    value={columnMapping[col] || col}
+                    onChange={(e) => setColumnMapping(prev => ({ ...prev, [col]: e.target.value }))}
+                    className="bg-transparent font-mono text-[11px] text-indigo-600 dark:text-indigo-400"
+                  >
+                    <option value={col}>{col}</option>
+                    {previewData.expected_columns.map(exp => (
+                      <option key={exp} value={exp}>{exp}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* PDF Preview & Manual Confirmation */}
+        {pdfPreview && (
+          <div className="rounded-xl bg-indigo-500/5 border border-indigo-500/20 p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                PDF Extraction Preview ({pdfPreview.extraction_method.toUpperCase()} · {pdfPreview.pages} page(s))
+              </span>
+              <span className="text-[11px] text-surface-500">Confirm extracted fields before importing</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="label text-[11px]">Confirmed Title</label>
+                <input className="input text-xs" value={pdfTitle} onChange={e => setPdfTitle(e.target.value)} />
+              </div>
+              <div>
+                <label className="label text-[11px]">Department</label>
+                <input className="input text-xs" value={pdfDept} onChange={e => setPdfDept(e.target.value)} />
+              </div>
+              <div>
+                <label className="label text-[11px]">Estimated Value</label>
+                <input className="input text-xs" type="number" value={pdfValue} onChange={e => setPdfValue(e.target.value)} />
+              </div>
+            </div>
+            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              {pdfPreview.fields.map((f) => (
+                <div key={f.field} className="p-2 rounded bg-white dark:bg-navy-900 border border-surface-200 dark:border-navy-700 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-bold">{f.field}</span>:{" "}
+                    <span className="text-surface-700 dark:text-navy-200">{Array.isArray(f.value) ? f.value.join(", ") : String(f.value ?? "—")}</span>
+                    {f.source_text && <p className="text-[10px] text-surface-400 truncate max-w-md">Source (p.{f.page || 1}): {f.source_text}</p>}
+                  </div>
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-500">
+                    {Math.round(f.confidence * 100)}% conf
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/20 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center gap-2.5">
@@ -1245,6 +1439,80 @@ export default function Upload() {
           </motion.button>
         </div>
         <ScoringBanner analytics={analytics} />
+      </motion.div>
+
+      {/* Quarantine Management & Correction */}
+      <motion.div variants={fadeUp} initial="hidden" animate="visible" className="card-elevated space-y-4 relative z-10">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-surface-800 dark:text-navy-100 flex items-center gap-2">
+              <AlertTriangle size={16} className="text-amber-500" />
+              Quarantine Queue ({quarantineRows.length} pending)
+            </h3>
+            <p className="text-xs text-surface-500 dark:text-navy-400 mt-0.5">
+              Rows that failed schema, reference, or date validation. Edit &amp; re-import or export as CSV.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => exportQuarantineCsv("pending")}
+            className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1.5"
+          >
+            <Download size={13} /> Export Invalid-Record Report (CSV)
+          </button>
+        </div>
+
+        {quarantineRows.length > 0 && (
+          <div className="space-y-2 max-h-72 overflow-y-auto">
+            {quarantineRows.slice(0, 15).map((qr) => (
+              <div key={qr.id} className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/20 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <span className="font-mono font-bold text-amber-600">#{qr.id} ({qr.entity_type})</span>
+                    <span className="ml-2 text-surface-600 dark:text-navy-300">{qr.reason_detail}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingQuarantineId(editingQuarantineId === qr.id ? null : qr.id);
+                      setQuarantineJsonEdit(JSON.stringify(qr.raw_data, null, 2));
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-500 font-semibold text-[11px]"
+                  >
+                    {editingQuarantineId === qr.id ? "Cancel" : "Fix & Re-Import"}
+                  </button>
+                </div>
+                {editingQuarantineId === qr.id && (
+                  <div className="space-y-2">
+                    <textarea
+                      rows={4}
+                      value={quarantineJsonEdit}
+                      onChange={e => setQuarantineJsonEdit(e.target.value)}
+                      className="input font-mono text-[11px] w-full"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const parsed = JSON.parse(quarantineJsonEdit);
+                          await resolveQuarantineRecord(qr.id, parsed);
+                          toast.success(`Quarantine #${qr.id} resolved and imported!`);
+                          setEditingQuarantineId(null);
+                          refreshAll();
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : "Resolution failed");
+                        }
+                      }}
+                      className="btn-primary text-xs px-3 py-1.5"
+                    >
+                      Validate &amp; Commit Row
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </motion.div>
 
       {/* ─────────────────────────────────────────────────────────────────────────────

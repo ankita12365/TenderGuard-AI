@@ -12,7 +12,6 @@ import DepartmentRiskChart from "@/components/DepartmentRiskChart";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import ErrorBanner from "@/components/ErrorBanner";
 import EmptyState from "@/components/EmptyState";
-import ExaminerDemoBanner, { type DemoScript } from "@/components/ExaminerDemoBanner";
 import { staggerContainer, fadeUp, rowVariants } from "@/lib/motion";
 
 function riskFromScore(s?: number): RiskCategory {
@@ -75,7 +74,7 @@ export default function Dashboard() {
     setReseeding(true);
     try {
       const r = await batchScore();
-      toast.success(r.message || `Scored ${r.scored_count} tenders.`);
+      toast.success(`Scored ${r.scored} tender(s) (${r.skipped} skipped).`);
       load();
     } catch {
       toast.error("Scoring failed.");
@@ -92,24 +91,8 @@ export default function Dashboard() {
     ? scored.reduce((s, t) => s + (t.risk_score ?? 0), 0) / scored.length * 100
     : 0;
 
-  const DASHBOARD_DEMO_SCRIPT: DemoScript = {
-    pageTitle: "Executive Anti-Corruption Intelligence Dashboard",
-    badge: "Real-Time Pipeline",
-    whatIsDone: `We scanned all ${tenders.length} procurement notices across government departments, evaluated composite fraud risk, and generated real-time risk distribution and departmental heatmaps.`,
-    whyDone: "Manual procurement auditing is slow, reactive, and corruptible. Government vigilance officers need a bird's-eye executive cockpit that updates continuously as tenders are published and bids are submitted.",
-    useAndImpact: "Gives anti-corruption commissioners instantaneous visibility over high-risk tenders, average fraud severity across departments, and prioritized vigilance alerts.",
-    examinerScript: "Respected examiners, TenderGuard AI transforms procurement monitoring from manual quarterly audits into real-time algorithmic vigilance. On this Executive Dashboard, our trained XGBoost classifier evaluates contracts across statistical price anomalies, repeated winner monopolies, and vendor relationship networks. Notice the Department Risk Exposure chart: it automatically highlights which government ministries have the highest concentration of high-risk tenders, allowing auditors to deploy investigative resources where corruption risk is highest.",
-  };
-
   return (
     <div className="space-y-7">
-      {/* 1-Click Examiner Demo Banner */}
-      <ExaminerDemoBanner
-        script={DASHBOARD_DEMO_SCRIPT}
-        onRunDemo={handleBatchScore}
-        isRunning={reseeding}
-      />
-
       {/* Header & Ministry Selector */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-surface-200 dark:border-navy-800">
         <div>
@@ -179,10 +162,10 @@ export default function Dashboard() {
         animate="visible"
         className="grid grid-cols-2 lg:grid-cols-4 gap-4"
       >
-        <StatusCard title="Total Tenders"   value={tenders.length}   index={0} icon={<BarChart2 size={18} />} subtitle={`${scored.length} scored`} />
-        <StatusCard title="High / Critical" value={highCrit.length}  index={1} icon={<AlertTriangle size={18} />} variant={highCrit.length > 0 ? "danger" : "success"} subtitle={tenders.length > 0 ? `${((highCrit.length / tenders.length) * 100).toFixed(0)}% of total` : "0% of total"} />
+        <StatusCard title="Total Tenders"   value={displayedTenders.length}   index={0} icon={<BarChart2 size={18} />} subtitle={`${scored.length} scored`} />
+        <StatusCard title="High / Critical" value={highCrit.length}  index={1} icon={<AlertTriangle size={18} />} variant={highCrit.length > 0 ? "danger" : "success"} subtitle={displayedTenders.length > 0 ? `${((highCrit.length / displayedTenders.length) * 100).toFixed(0)}% of filtered` : "0% of filtered"} />
         <StatusCard title="Avg Risk Score"  value={parseFloat(avgScore.toFixed(1))} index={2} icon={<TrendingUp size={18} />} variant={avgScore >= 51 ? "danger" : avgScore >= 26 ? "warning" : "success"} subtitle="out of 100" />
-        <StatusCard title="Open Tenders"    value={tenders.filter(t => t.status === "open").length} index={3} icon={<Unlock size={18} />} subtitle={`${tenders.filter(t => t.status === "awarded").length} awarded`} />
+        <StatusCard title="Open Tenders"    value={displayedTenders.filter(t => t.status === "open").length} index={3} icon={<Unlock size={18} />} subtitle={`${displayedTenders.filter(t => t.status === "awarded").length} awarded`} />
       </motion.div>
 
       {/* Charts */}
@@ -192,14 +175,14 @@ export default function Dashboard() {
           animate={{ opacity: 1, x: 0 }}
           transition={{ delay: 0.2, duration: 0.5 }}
         >
-          <RiskDistributionChart data={buildDistribution(tenders)} />
+          <RiskDistributionChart data={buildDistribution(displayedTenders)} />
         </motion.div>
         <motion.div
           initial={{ opacity: 0, x: 30 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ delay: 0.3, duration: 0.5 }}
         >
-          <DepartmentRiskChart tenders={tenders} />
+          <DepartmentRiskChart tenders={displayedTenders} />
         </motion.div>
       </div>
 

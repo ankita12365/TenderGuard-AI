@@ -1,28 +1,125 @@
 """
-Collusion Network & Temporal Embedding Drift Cartel Explorer.
+Collusion Network, Bipartite Projection & Temporal Cartel Explorer — TenderGuard AI.
+
 Implements:
-1. Dynamic time-decayed co-bidding graph: w(e_uv, t) = sum exp(-ln(2)/T_half * (t - t_k)).
-2. Louvain community modularity clustering to isolate structural cartels.
-3. Temporal Embedding Drift: identifies emerging cartels whose coordination distance shrinks across consecutive quarters.
+  1. Vendor–Tender Bipartite Graph construction and Vendor Co-Bidding Projection.
+  2. Real Jaccard similarity: J(A, B) = |T_A ∩ T_B| / |T_A ∪ T_B|.
+  3. Time-decayed co-bidding edge weights: w(e_uv, t) = sum exp(-ln(2)/T_half * (t - t_k)).
+  4. Louvain community modularity clustering and Degree Centrality.
+  5. BFS & DFS neighborhood/path exploration for investigator drill-down.
+  6. Observed (registry/corporate) vs Inferred (co-bidding projection) edge provenance,
+     including relationship_type, evidence_source, confidence, and observation dates.
 """
 from __future__ import annotations
-import math
+
 import logging
-from collections import defaultdict
+import math
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any, Optional
+
 import networkx as nx
 from sqlalchemy.orm import Session
 
+from app.models.bid import Bid
 from app.models.tender import Tender
 from app.models.vendor import Vendor
-from app.models.bid import Bid
 from app.models.vendor_relationship import VendorRelationship
 
 logger = logging.getLogger(__name__)
 
 HALF_LIFE_DAYS = 180.0
 LAMBDA_DECAY = math.log(2) / HALF_LIFE_DAYS
+
+
+def _rel_type_str(rel: VendorRelationship) -> str:
+    return rel.relationship_type.value if hasattr(rel.relationship_type, "value") else str(rel.relationship_type)
+
+
+def get_tender_emergence_score(
+    bidder_ids: list[int],
+    department: Optional[str],
+    db: Session,
+    max_date: Optional[datetime] = None,
+) -> tuple[float, dict[str, Any]]:
+    """
+    Compute a 0–100 temporal co-bidding acceleration (`collusion_emergence`) score
+    for the bidders participating in a tender, using historical co-bids up to `max_date`.
+    """
+    unique_bidders = sorted({int(v) for v in bidder_ids if v is not None})
+    if len(unique_bidders) < 2:
+        return 0.0, {
+            "available": False,
+            "reason": "Requires at least 2 distinct bidders to evaluate co-bid emergence.",
+            "pairs_evaluated": 0,
+            "max_drift_score": 0.0,
+        }
+
+    q = (
+        db.query(Bid.tender_id, Bid.vendor_id, Tender.published_date)
+        .join(Tender, Tender.id == Bid.tender_id)
+        .filter(Bid.vendor_id.in_(unique_bidders))
+    )
+    if department:
+        q = q.filter(Tender.department == department)
+    if max_date is not None:
+        q = q.filter((Tender.published_date.is_(None)) | (Tender.published_date <= max_date))
+
+    rows = q.all()
+    tenders_bidders: dict[int, tuple[set[int], Optional[datetime]]] = {}
+    for tid, vid, pub_dt in rows:
+        if tid not in tenders_bidders:
+            tenders_bidders[tid] = (set(), pub_dt)
+        tenders_bidders[tid][0].add(vid)
+
+    now = datetime.now(timezone.utc)
+    pair_timestamps: dict[tuple[int, int], list[float]] = defaultdict(list)
+
+    for tid, (vset, pub_dt) in tenders_bidders.items():
+        if len(vset) < 2:
+            continue
+        dt = pub_dt or now
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ts = dt.timestamp()
+        vlist = sorted(vset)
+        for i in range(len(vlist)):
+            for j in range(i + 1, len(vlist)):
+                pair_timestamps[(vlist[i], vlist[j])].append(ts)
+
+    if not pair_timestamps:
+        return 0.0, {
+            "available": True,
+            "reason": "No prior shared tender co-bidding history among current bidders.",
+            "pairs_evaluated": 0,
+            "max_drift_score": 0.0,
+        }
+
+    best_drift = 0.0
+    best_pair: Optional[tuple[int, int]] = None
+    for pair, ts_list in pair_timestamps.items():
+        ts_sorted = sorted(ts_list)
+        count = len(ts_sorted)
+        if count >= 3:
+            mid = count // 2
+            early_interval = max(86400.0, ts_sorted[mid] - ts_sorted[0])
+            late_interval = max(86400.0, ts_sorted[-1] - ts_sorted[mid])
+            accel_ratio = early_interval / late_interval
+            drift = round(min(100.0, max(0.0, (accel_ratio - 1.0) * 35.0 + count * 5.0)), 2)
+        elif count == 2:
+            drift = 15.0
+        else:
+            drift = 0.0
+        if drift > best_drift:
+            best_drift = drift
+            best_pair = pair
+
+    return best_drift, {
+        "available": True,
+        "pairs_evaluated": len(pair_timestamps),
+        "max_drift_score": best_drift,
+        "top_pair_vendor_ids": list(best_pair) if best_pair else [],
+    }
 
 
 def build_collusion_network(
@@ -32,14 +129,16 @@ def build_collusion_network(
     time_decay: bool = True,
 ) -> dict[str, Any]:
     """
-    Constructs the dynamic time-decayed co-bidding graph and runs Louvain modularity
-    and temporal drift analysis.
+    Construct the vendor–tender bipartite graph, project it onto a vendor–vendor
+    co-bidding network, merge observed corporate relationships, and compute:
+      - Jaccard similarity per edge
+      - Degree centrality & Louvain communities
+      - Temporal acceleration / drift score
+      - Observed vs Inferred edge provenance
     """
-    # 1. Fetch vendors
     vendors = db.query(Vendor).all()
     vendor_map = {v.id: v for v in vendors}
 
-    # 2. Fetch tenders & bids
     t_query = db.query(Tender)
     if department and department != "all":
         t_query = t_query.filter(Tender.department == department)
@@ -48,32 +147,56 @@ def build_collusion_network(
     tender_ids = list(tender_map.keys())
 
     if not tender_ids:
-        return {"nodes": [], "links": [], "emerging_cartels": [], "clusters": [], "stats": {}}
+        return {
+            "nodes": [],
+            "links": [],
+            "emerging_cartels": [],
+            "total_vendors": 0,
+            "total_edges": 0,
+            "total_communities": 0,
+            "emergent_cartels_count": 0,
+            "bipartite_stats": {
+                "vendor_nodes": 0,
+                "tender_nodes": 0,
+                "bipartite_edges": 0,
+                "observed_edges": 0,
+                "inferred_edges": 0,
+            },
+            "departments": [],
+        }
+
+    all_depts = sorted({t.department for t in db.query(Tender.department).distinct().all() if t[0]})
 
     bids = db.query(Bid).filter(Bid.tender_id.in_(tender_ids)).all()
-    bids_by_tender = defaultdict(list)
-    vendor_bid_counts = defaultdict(int)
-    vendor_win_counts = defaultdict(int)
+    bids_by_tender: dict[int, list[Bid]] = defaultdict(list)
+    vendor_tenders: dict[int, set[int]] = defaultdict(set)
+    vendor_bid_counts: dict[int, int] = defaultdict(int)
+    vendor_win_counts: dict[int, int] = defaultdict(int)
 
     for b in bids:
+        if b.vendor_id not in vendor_map:
+            continue
         bids_by_tender[b.tender_id].append(b)
+        vendor_tenders[b.vendor_id].add(b.tender_id)
         vendor_bid_counts[b.vendor_id] += 1
         if b.is_winner:
             vendor_win_counts[b.vendor_id] += 1
 
-    # 3. Known vendor relationships
+    # Observed corporate/registry relationships
     rels = db.query(VendorRelationship).all()
-    rel_lookup = defaultdict(list)
+    rel_lookup: dict[tuple[int, int], list[VendorRelationship]] = defaultdict(list)
     for r in rels:
         key = tuple(sorted([r.vendor_a_id, r.vendor_b_id]))
         rel_lookup[key].append(r)
 
-    # 4. Construct Co-Bidding Graph
+    # Bipartite co-bidding projection
     now = datetime.now(timezone.utc)
-    co_bids = defaultdict(lambda: {"count": 0, "weight": 0.0, "tenders": [], "timestamps": []})
+    co_bids: dict[tuple[int, int], dict[str, Any]] = defaultdict(
+        lambda: {"count": 0, "weight": 0.0, "tenders": [], "timestamps": [], "dates": []}
+    )
 
     for tid, t_bids in bids_by_tender.items():
-        v_ids = list({b.vendor_id for b in t_bids if b.vendor_id in vendor_map})
+        v_ids = sorted({b.vendor_id for b in t_bids})
         if len(v_ids) < 2:
             continue
 
@@ -87,13 +210,13 @@ def build_collusion_network(
 
         for i in range(len(v_ids)):
             for j in range(i + 1, len(v_ids)):
-                pair = tuple(sorted([v_ids[i], v_ids[j]]))
+                pair = (v_ids[i], v_ids[j])
                 co_bids[pair]["count"] += 1
                 co_bids[pair]["weight"] += decay
                 co_bids[pair]["tenders"].append(tid)
                 co_bids[pair]["timestamps"].append(t_date.timestamp())
+                co_bids[pair]["dates"].append(t_date.date().isoformat())
 
-    # Build NetworkX graph for Louvain clustering
     G = nx.Graph()
     for v_id in vendor_map:
         if vendor_bid_counts[v_id] > 0:
@@ -101,39 +224,86 @@ def build_collusion_network(
 
     links_list = []
     emerging_cartels = []
+    observed_edges = 0
+    inferred_edges = 0
 
-    for (v1, v2), data in co_bids.items():
-        if data["count"] < min_co_bids:
+    all_pairs = set(co_bids.keys()) | {
+        pair for pair in rel_lookup.keys()
+        if pair[0] in vendor_map and pair[1] in vendor_map and (vendor_bid_counts[pair[0]] > 0 or vendor_bid_counts[pair[1]] > 0)
+    }
+
+    for pair in sorted(all_pairs):
+        v1, v2 = pair
+        data = co_bids.get(pair, {"count": 0, "weight": 0.0, "tenders": [], "timestamps": [], "dates": []})
+        pair_rels = rel_lookup.get(pair, [])
+
+        # Include edge if co-bids meet threshold OR an observed corporate relationship exists
+        if data["count"] < min_co_bids and not pair_rels:
             continue
 
-        G.add_edge(v1, v2, weight=data["weight"])
+        G.add_node(v1)
+        G.add_node(v2)
 
-        pair_rels = rel_lookup.get((v1, v2), [])
-        has_shared_dir = any(r.relationship_type.value == "shared_director" if hasattr(r.relationship_type, "value") else r.relationship_type == "shared_director" for r in pair_rels)
-        has_shared_addr = any(r.relationship_type.value == "shared_address" if hasattr(r.relationship_type, "value") else r.relationship_type == "shared_address" for r in pair_rels)
-        has_shared_bank = any(r.relationship_type.value == "shared_bank_account" if hasattr(r.relationship_type, "value") else r.relationship_type == "shared_bank_account" for r in pair_rels)
+        rel_types = [_rel_type_str(r) for r in pair_rels]
+        has_shared_dir = "shared_director" in rel_types
+        has_shared_addr = "shared_address" in rel_types
+        has_shared_bank = "shared_bank_account" in rel_types
 
-        # Temporal Drift Analysis: calculate if co-bids accelerated in recent half
+        # True Jaccard similarity from bipartite tender sets
+        t_a = vendor_tenders.get(v1, set())
+        t_b = vendor_tenders.get(v2, set())
+        union_size = len(t_a | t_b)
+        jaccard = round(len(t_a & t_b) / union_size, 4) if union_size > 0 else 0.0
+
+        # Temporal acceleration / drift score (clamped to day-level minimum interval)
         timestamps = sorted(data["timestamps"])
         drift_score = 0.0
         if len(timestamps) >= 3:
             midpoint = len(timestamps) // 2
-            early_interval = max(1.0, timestamps[midpoint] - timestamps[0])
-            late_interval = max(1.0, timestamps[-1] - timestamps[midpoint])
+            early_interval = max(86400.0, timestamps[midpoint] - timestamps[0])
+            late_interval = max(86400.0, timestamps[-1] - timestamps[midpoint])
             accel_ratio = early_interval / late_interval
-            # High acceleration ratio = co-bidding frequency is intensifying recently
             drift_score = round(min(100.0, max(0.0, (accel_ratio - 1.0) * 35.0 + data["count"] * 5.0)), 2)
+
+        # Edge provenance: observed vs inferred
+        if pair_rels:
+            evidence_source = "observed"
+            observed_edges += 1
+            primary_rel_type = rel_types[0]
+            confidence = round(max(float(r.confidence_score or 0.0) for r in pair_rels), 3)
+            obs_dates = [
+                d.isoformat()
+                for r in pair_rels
+                for d in (r.first_observed, r.last_observed)
+                if d is not None
+            ]
+            observation_date = max(obs_dates) if obs_dates else (max(data["dates"]) if data["dates"] else None)
+        else:
+            evidence_source = "inferred"
+            inferred_edges += 1
+            primary_rel_type = "co_bidding_projection"
+            confidence = round(min(1.0, 0.35 + 0.45 * jaccard + 0.05 * min(data["count"], 4)), 3)
+            observation_date = max(data["dates"]) if data["dates"] else None
+
+        edge_weight = round(data["weight"] if data["weight"] > 0 else confidence, 3)
+        G.add_edge(v1, v2, weight=edge_weight)
 
         link_record = {
             "source": v1,
             "target": v2,
             "co_bid_count": data["count"],
-            "weight": round(data["weight"], 3),
+            "weight": edge_weight,
+            "jaccard_similarity": jaccard,
             "shared_director": has_shared_dir,
             "shared_address": has_shared_addr,
             "shared_bank": has_shared_bank,
             "temporal_drift_score": drift_score,
             "is_collusive_flag": has_shared_dir or has_shared_addr or has_shared_bank or data["count"] >= 4,
+            "relationship_type": primary_rel_type,
+            "evidence_source": evidence_source,
+            "confidence": confidence,
+            "observation_date": observation_date,
+            "shared_tender_ids": data["tenders"][:20],
         }
         links_list.append(link_record)
 
@@ -143,14 +313,17 @@ def build_collusion_network(
                 "vendor_b": {"id": v2, "name": vendor_map[v2].name},
                 "co_bid_count": data["count"],
                 "drift_score": drift_score,
+                "jaccard_similarity": jaccard,
                 "shared_director": has_shared_dir,
                 "shared_address": has_shared_addr,
+                "evidence_source": evidence_source,
                 "risk_tier": "CRITICAL" if drift_score >= 70 or has_shared_dir else "HIGH",
-                "recommended_action": "Disqualify co-bids on active RFP and subpoena corporate registry filing.",
+                "recommended_action": "Review shared tender documentation and verify beneficial ownership disclosures.",
             })
 
-    # Louvain Community Detection
-    community_map = {}
+    # Louvain Community Detection & Degree Centrality
+    community_map: dict[int, int] = {}
+    centrality_map: dict[int, float] = {}
     if len(G.nodes) > 1 and len(G.edges) > 0:
         try:
             communities = list(nx.community.louvain_communities(G, weight="weight", seed=42))
@@ -159,21 +332,20 @@ def build_collusion_network(
                     community_map[node] = c_id
         except Exception as e:
             logger.warning("Louvain clustering error: %s", e)
+        centrality_map = nx.degree_centrality(G)
 
-    # Compile Node objects
     nodes_list = []
-    for v_id, v in vendor_map.items():
-        if vendor_bid_counts[v_id] == 0:
+    for v_id in sorted(G.nodes):
+        v = vendor_map.get(v_id)
+        if not v:
             continue
-
         bids_cnt = vendor_bid_counts[v_id]
         wins_cnt = vendor_win_counts[v_id]
         win_rate = round((wins_cnt / bids_cnt) * 100.0, 1) if bids_cnt > 0 else 0.0
-        degree = G.degree(v_id) if v_id in G else 0
+        degree = G.degree(v_id)
+        deg_centrality = round(float(centrality_map.get(v_id, 0.0)), 4)
 
-        # Estimate vendor risk from win concentration and network clustering
         est_risk = min(100.0, round(win_rate * 0.8 + degree * 4.0, 1))
-
         nodes_list.append({
             "id": v.id,
             "name": v.name,
@@ -183,8 +355,9 @@ def build_collusion_network(
             "wins_count": wins_cnt,
             "win_rate": win_rate,
             "degree": degree,
+            "degree_centrality": deg_centrality,
             "risk_score": est_risk,
-            "risk_category": "critical" if est_risk >= 80 else "high" if est_risk >= 51 else "medium" if est_risk >= 26 else "low",
+            "risk_category": "critical" if est_risk >= 76 else "high" if est_risk >= 51 else "medium" if est_risk >= 26 else "low",
         })
 
     emerging_cartels.sort(key=lambda x: x["drift_score"], reverse=True)
@@ -197,4 +370,97 @@ def build_collusion_network(
         "total_edges": len(links_list),
         "total_communities": len(set(community_map.values())) if community_map else 0,
         "emergent_cartels_count": len(emerging_cartels),
+        "bipartite_stats": {
+            "vendor_nodes": len(nodes_list),
+            "tender_nodes": len({tid for tids in vendor_tenders.values() for tid in tids}),
+            "bipartite_edges": sum(len(tids) for tids in vendor_tenders.values()),
+            "observed_edges": observed_edges,
+            "inferred_edges": inferred_edges,
+        },
+        "departments": all_depts,
+    }
+
+
+def explore_collusion_subgraph(
+    db: Session,
+    start_vendor_id: int,
+    mode: str = "bfs",
+    max_depth: int = 3,
+    department: Optional[str] = None,
+) -> dict[str, Any]:
+    """
+    Explore vendor neighborhood using Breadth-First Search (BFS) or
+    Depth-First Search (DFS) up to `max_depth` hops.
+    """
+    net = build_collusion_network(db, department=department, min_co_bids=1, time_decay=True)
+    node_lookup = {n["id"]: n for n in net["nodes"]}
+    if start_vendor_id not in node_lookup:
+        return {
+            "start_vendor_id": start_vendor_id,
+            "mode": mode,
+            "max_depth": max_depth,
+            "traversal_order": [],
+            "layers": {},
+            "edges": [],
+        }
+
+    adj: dict[int, list[int]] = defaultdict(list)
+    edge_map: dict[tuple[int, int], dict[str, Any]] = {}
+    for lnk in net["links"]:
+        u, v = lnk["source"], lnk["target"]
+        adj[u].append(v)
+        adj[v].append(u)
+        edge_map[(min(u, v), max(u, v))] = lnk
+
+    for k in adj:
+        adj[k].sort()
+
+    visited: dict[int, int] = {start_vendor_id: 0}
+    order: list[dict[str, Any]] = []
+    traversed_edges: list[dict[str, Any]] = []
+
+    if mode.lower() == "dfs":
+        stack: list[tuple[int, int, Optional[int]]] = [(start_vendor_id, 0, None)]
+        seen: set[int] = set()
+        while stack:
+            curr, depth, parent = stack.pop()
+            if curr in seen or depth > max_depth:
+                continue
+            seen.add(curr)
+            visited[curr] = depth
+            order.append({"vendor_id": curr, "name": node_lookup[curr]["name"], "depth": depth, "parent_id": parent})
+            if parent is not None:
+                ek = (min(parent, curr), max(parent, curr))
+                if ek in edge_map:
+                    traversed_edges.append(edge_map[ek])
+            if depth < max_depth:
+                for nxt in reversed(adj[curr]):
+                    if nxt not in seen:
+                        stack.append((nxt, depth + 1, curr))
+    else:
+        q: deque[tuple[int, int, Optional[int]]] = deque([(start_vendor_id, 0, None)])
+        while q:
+            curr, depth, parent = q.popleft()
+            order.append({"vendor_id": curr, "name": node_lookup[curr]["name"], "depth": depth, "parent_id": parent})
+            if parent is not None:
+                ek = (min(parent, curr), max(parent, curr))
+                if ek in edge_map:
+                    traversed_edges.append(edge_map[ek])
+            if depth < max_depth:
+                for nxt in adj[curr]:
+                    if nxt not in visited:
+                        visited[nxt] = depth + 1
+                        q.append((nxt, depth + 1, curr))
+
+    layers: dict[int, list[int]] = defaultdict(list)
+    for vid, d in visited.items():
+        layers[d].append(vid)
+
+    return {
+        "start_vendor_id": start_vendor_id,
+        "mode": mode.lower(),
+        "max_depth": max_depth,
+        "traversal_order": order,
+        "layers": {str(k): v for k, v in sorted(layers.items())},
+        "edges": traversed_edges,
     }

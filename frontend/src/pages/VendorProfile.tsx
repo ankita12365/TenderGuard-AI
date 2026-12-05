@@ -21,7 +21,6 @@ import RiskBadge from "@/components/RiskBadge";
 import ErrorBanner from "@/components/ErrorBanner";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
-import ExaminerDemoBanner, { type DemoScript } from "@/components/ExaminerDemoBanner";
 import { fadeUp, staggerContainer, rowVariants } from "@/lib/motion";
 
 export const CATEGORY_META: Record<string, { label: string; color: string; bg: string; border: string; icon: any }> = {
@@ -400,24 +399,6 @@ export default function VendorProfile() {
     });
   }, [categorizedData]);
 
-  const handleRunDemo = () => {
-    setViewMode("grouped");
-    setSortBy("risk");
-    setSortOrder("desc");
-    setCollapsedCats({});
-    const el = document.getElementById("category-audit-section");
-    if (el) el.scrollIntoView({ behavior: "smooth" });
-  };
-
-  const VENDOR_DEMO_SCRIPT: DemoScript = {
-    pageTitle: `${vendor?.name ?? "Vendor"} Dossier & Sectoral Audit`,
-    badge: "Category-Wise Intelligence",
-    whatIsDone: `We analyzed all ${bids.length} procurement bids submitted by ${vendor?.name ?? "this vendor"}, mapped each bid into its industry sector (IT, Construction, Infrastructure, Consulting), and computed sector-specific win rates and risk indicators.`,
-    whyDone: "Cartels deliberately diversify their bidding activities across government sectors. They bid normally on low-value tenders to appear legitimate, but execute high-margin bid rotation cartels in specific target categories. A flat list fails to detect this.",
-    useAndImpact: "Procurement auditors can immediately see sectoral monopolization and cartel ties grouped neatly into accordions with risk and win metrics per sector.",
-    examinerScript: `Respected examiners, on this screen we examine vendor ${vendor?.name ?? "Baldwin Ltd"}. Rather than presenting a basic unorganized table of past bids, TenderGuard AI provides Category-Wise Auditing. By clicking 'Group by Category', the system clusters bids by economic sectors such as IT, Construction, and Infrastructure. You can instantly observe sector-specific win ratios, total volume awarded, and highest assessed risk scores. This empowers anti-trust authorities to expose hidden cartel concentration without manual data entry.`,
-  };
-
   if (loading) return <SkeletonLoader preset="detail" />;
   if (!vendor) return <ErrorBanner message={error ?? "Vendor entity not found."} />;
 
@@ -498,12 +479,6 @@ export default function VendorProfile() {
           </div>
         </div>
       </div>
-
-      {/* 1-Click Examiner Demo Banner */}
-      <ExaminerDemoBanner
-        script={VENDOR_DEMO_SCRIPT}
-        onRunDemo={handleRunDemo}
-      />
 
       {error && <ErrorBanner message={error} />}
 

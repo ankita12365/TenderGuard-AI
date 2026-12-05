@@ -48,8 +48,14 @@ def generate_tender_pdf_report(tender_id: int, db: Session, investigator: str = 
         if v:
             winning_vendor_name = v.name
 
-    ra = db.query(RiskAssessment).filter(RiskAssessment.tender_id == tender_id).first()
-    risk_score = ra.risk_score if ra else (tender.risk_score or 0.0)
+    ra = (
+        db.query(RiskAssessment)
+        .filter(RiskAssessment.tender_id == tender_id)
+        .order_by(RiskAssessment.id.desc())
+        .first()
+    )
+    raw_score = ra.risk_score if ra else (tender.risk_score or 0.0)
+    risk_score = round(raw_score * 100.0, 2) if raw_score <= 1.0 else round(raw_score, 2)
 
     # Explanation and Counterfactual
     explanation = None
@@ -142,8 +148,14 @@ def generate_tender_pdf_report(tender_id: int, db: Session, investigator: str = 
     story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#4f46e5"), spaceAfter=10))
 
     # 2. Case Summary Block
-    risk_color = colors.HexColor("#dc2626") if risk_score >= 80 else colors.HexColor("#ea580c") if risk_score >= 51 else colors.HexColor("#16a34a")
-    risk_label = "CRITICAL CORRUPTION RISK" if risk_score >= 80 else "HIGH ANOMALY RISK" if risk_score >= 51 else "STATUTORY COMPLIANT"
+    from xml.sax.saxutils import escape as _xml_escape
+    safe_title = _xml_escape(tender.title[:65] + ("..." if len(tender.title) > 65 else ""))
+    safe_dept = _xml_escape(tender.department or "Municipal Administration")
+    safe_winner = _xml_escape(winning_vendor_name)
+    safe_investigator = _xml_escape(investigator)
+
+    risk_color = colors.HexColor("#dc2626") if risk_score >= 76 else colors.HexColor("#ea580c") if risk_score >= 51 else colors.HexColor("#16a34a")
+    risk_label = "CRITICAL RISK INDICATOR" if risk_score >= 76 else "HIGH ANOMALY INDICATOR" if risk_score >= 51 else "LOW RISK INDICATOR"
 
     meta_data = [
         [
@@ -154,20 +166,20 @@ def generate_tender_pdf_report(tender_id: int, db: Session, investigator: str = 
         ],
         [
             Paragraph("<b>Tender Title:</b>", body_style),
-            Paragraph(tender.title[:65] + ("..." if len(tender.title) > 65 else ""), body_style),
+            Paragraph(safe_title, body_style),
             Paragraph("<b>Department:</b>", body_style),
-            Paragraph(tender.department or "Municipal Administration", body_style),
+            Paragraph(safe_dept, body_style),
         ],
         [
             Paragraph("<b>Estimated Value:</b>", body_style),
             Paragraph(f"${tender.estimated_value:,.2f}" if tender.estimated_value else "Undisclosed", body_style),
             Paragraph("<b>Awarded Vendor:</b>", body_style),
-            Paragraph(winning_vendor_name, body_style),
+            Paragraph(safe_winner, body_style),
         ],
         [
             Paragraph("<b>Statutory Risk Rating:</b>", body_style),
             Paragraph(f"<b><font color='{risk_color.hexval()}'>{risk_score:.1f}/100 — {risk_label}</font></b>", body_style),
-            Paragraph("<b>Blockchain Seal:</b>", body_style),
+            Paragraph("<b>Audit Ledger Seal:</b>", body_style),
             Paragraph(f"Block #{audit_block.id} [{audit_block.current_hash[:10]}...]", body_style),
         ],
     ]
@@ -295,8 +307,8 @@ def generate_tender_pdf_report(tender_id: int, db: Session, investigator: str = 
                           ParagraphStyle("SealText", parent=styles["Normal"], fontSize=7, leading=9, textColor=colors.HexColor("#475569"))),
                 Paragraph("<b>INVESTIGATOR SIGN-OFF</b><br/><br/>"
                           f"_______________________________<br/>"
-                          f"<b>{investigator}</b><br/>"
-                          "Central Vigilance Bureau<br/>"
+                          f"<b>{safe_investigator}</b><br/>"
+                          "Audit &amp; Integrity Review Unit<br/>"
                           "Seal Validated: YES (SHA-256)",
                           ParagraphStyle("SignText", parent=styles["Normal"], fontSize=7.5, leading=10, textColor=colors.HexColor("#0f172a"), alignment=TA_RIGHT)),
             ]

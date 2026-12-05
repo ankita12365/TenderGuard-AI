@@ -58,12 +58,27 @@ export default function DepartmentContagion() {
   return (
     <div className="space-y-6">
 
+      {/* ── Research Warning Banner ────────────────────────────────────────── */}
+      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex items-start gap-3">
+        <AlertTriangle size={20} className="text-amber-500 mt-0.5 flex-shrink-0" />
+        <div>
+          <h3 className="text-sm font-bold text-amber-600 dark:text-amber-400">
+            Research Prototype — Not Production Validated
+          </h3>
+          <p className="text-xs text-surface-600 dark:text-navy-400 mt-1">
+            This risk contagion model is an experimental research module. 
+            The bipartite diffusion algorithm has not been validated against real-world procurement corruption patterns. 
+            Results should be treated as exploratory analysis only, not as evidence for regulatory action.
+          </p>
+        </div>
+      </div>
+
       {/* ── Header ───────────────────────────────────────────────────────────── */}
       <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-4 border-b border-surface-200 dark:border-navy-800">
         <div>
           <div className="flex items-center gap-2 mb-2 flex-wrap">
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
-              Patent Novelty Claim 3
+              Risk Analysis
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20 flex items-center gap-1">
               <Sparkles size={11} /> Bipartite Diffusion Model
@@ -418,3 +433,4 @@ export default function DepartmentContagion() {
     </div>
   );
 }
+

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.config import settings
+from app.core.security import TokenPayload, get_current_user, require_admin
 from app.models.tender import Tender
 from app.models.risk_assessment import RiskAssessment
 from app.services import scoring as scoring_svc
@@ -54,35 +55,71 @@ class ExplanationSchema(BaseModel):
     flagged_factors:  list[str]
 
 
+class DataCompletenessSchema(BaseModel):
+    """
+    Signals how much usable data was available when scoring this tender.
+
+    Fields
+    ------
+    has_bids                : At least one bid record exists.
+    bid_count               : Number of bids found for this tender.
+    has_vendor_relationships: At least one VendorRelationship row links
+                              a bidder in this tender.
+    has_description         : Tender description field is non-empty.
+    has_estimated_value     : estimated_value is set and > 0.
+    has_dates               : Both published_date and deadline are present.
+    completeness_pct        : 0-100 score (each of 5 signals = 20 points).
+    insufficient_data       : True when bid_count < 2 or completeness_pct < 40.
+    """
+    has_bids:                 bool
+    bid_count:                int
+    has_vendor_relationships: bool
+    has_description:          bool
+    has_estimated_value:      bool
+    has_dates:                bool
+    completeness_pct:         float
+    insufficient_data:        bool
+
+
 class RiskAssessmentResponse(BaseModel):
-    id:               int
-    tender_id:        int
-    risk_score:       float
-    risk_category:    str
-    model_version:    str
-    explanation_json: Optional[Any] = None   # raw dict for debugging
+    id:                 int
+    tender_id:          int
+    risk_score:         float
+    risk_category:      str
+    model_version:      str
+    explanation_json:   Optional[Any] = None   # raw dict for debugging
+    data_completeness:  Optional[DataCompletenessSchema] = None
 
     model_config = {"from_attributes": True, "protected_namespaces": ()}
 
     @classmethod
     def from_orm_row(cls, ra: RiskAssessment) -> "RiskAssessmentResponse":
         explanation = None
+        completeness: Optional[DataCompletenessSchema] = None
         if ra.explanation_json:
             try:
-                explanation = json.loads(ra.explanation_json)
+                raw = json.loads(ra.explanation_json)
             except (json.JSONDecodeError, ValueError):
-                explanation = ra.explanation_json
+                raw = ra.explanation_json
+            explanation = raw
+            # Extract data_completeness if the scorer embedded it
+            if isinstance(raw, dict) and "data_completeness" in raw:
+                try:
+                    completeness = DataCompletenessSchema(**raw["data_completeness"])
+                except Exception:
+                    pass
         return cls(
-            id               = ra.id,
-            tender_id        = ra.tender_id,
-            risk_score       = ra.risk_score,
-            risk_category    = (
+            id                = ra.id,
+            tender_id         = ra.tender_id,
+            risk_score        = ra.risk_score,
+            risk_category     = (
                 ra.risk_category.value
                 if hasattr(ra.risk_category, "value")
                 else str(ra.risk_category)
             ),
-            model_version    = ra.model_version,
-            explanation_json = explanation,
+            model_version     = ra.model_version,
+            explanation_json  = explanation,
+            data_completeness = completeness,
         )
 
 
@@ -143,7 +180,7 @@ def _make_explanation_schema(result: ExplanationResult) -> ExplanationSchema:
 # ---------------------------------------------------------------------------
 
 @router.get("/config", response_model=ScoringConfigResponse)
-def get_scoring_config():
+def get_scoring_config(current_user: TokenPayload = Depends(get_current_user)):
     """Read-only view of the current scoring weights and parameters."""
     return ScoringConfigResponse(
         weight_price_anomaly            = settings.SCORE_WEIGHT_PRICE_ANOMALY,
@@ -159,6 +196,7 @@ def get_scoring_config():
 def batch_score(
     payload: BatchScoreRequest = Body(default=BatchScoreRequest()),
     db:      Session           = Depends(get_db),
+    current_user: TokenPayload = Depends(require_admin),
 ):
     """
     Score multiple tenders in one call.
@@ -193,7 +231,11 @@ def batch_score(
 # ---------------------------------------------------------------------------
 
 @router.post("/{tender_id}", response_model=RiskAssessmentResponse)
-def score_tender(tender_id: int, db: Session = Depends(get_db)):
+def score_tender(
+    tender_id: int,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(require_admin),
+):
     """
     Score a single tender and persist a RiskAssessment row.
     Safe to call multiple times — each call creates a new versioned row.
@@ -218,7 +260,11 @@ risk_router = APIRouter()
 
 
 @risk_router.get("/{tender_id}/risk", response_model=ExplainedRiskResponse)
-def get_tender_risk(tender_id: int, db: Session = Depends(get_db)):
+def get_tender_risk(
+    tender_id: int,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
     """
     Fetch the most recent RiskAssessment for a tender, plus the full
     plain-language explanation with ranked factor breakdown and summary
@@ -256,7 +302,11 @@ def get_tender_risk(tender_id: int, db: Session = Depends(get_db)):
 
 
 @risk_router.get("/{tender_id}/counterfactual")
-def get_tender_counterfactual(tender_id: int, db: Session = Depends(get_db)):
+def get_tender_counterfactual(
+    tender_id: int,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
     """
     Returns prescriptive counterfactual explanation and minimal perturbation directives
     for bringing this tender to statutory compliance.
@@ -274,8 +324,9 @@ def get_tender_counterfactual(tender_id: int, db: Session = Depends(get_db)):
     sub_scores = {f.factor: f.sub_score for f in explanation.factor_breakdown}
     weights = {f.factor: f.weight for f in explanation.factor_breakdown}
 
+    score_100 = round(ra.risk_score * 100.0, 2) if ra.risk_score <= 1.0 else round(ra.risk_score, 2)
     return generate_counterfactual_explanation(
-        composite_score=ra.risk_score,
+        composite_score=score_100,
         sub_scores=sub_scores,
         weights=weights,
         tender_title=title,
@@ -289,7 +340,10 @@ class WhatIfRequest(BaseModel):
 
 
 @router.post("/what-if")
-def calculate_what_if_recalculation(req: WhatIfRequest):
+def calculate_what_if_recalculation(
+    req: WhatIfRequest,
+    current_user: TokenPayload = Depends(get_current_user),
+):
     """
     Calculates live counterfactual recalculation based on simulated auditor levers.
     """
@@ -298,7 +352,7 @@ def calculate_what_if_recalculation(req: WhatIfRequest):
 
 
 @router.get("/model-metadata")
-def get_trained_model_metadata():
+def get_trained_model_metadata(current_user: TokenPayload = Depends(get_current_user)):
     """
     Returns full evaluation metrics, confusion matrix, feature importances, and calibration.
     """

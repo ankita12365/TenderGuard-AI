@@ -57,31 +57,44 @@ class QuarantineStatusUpdate(BaseModel):
 
 class IngestSummary(BaseModel):
     """Returned by bulk ingestion endpoints to summarise the run."""
-    source_file:       str
-    total_rows:        int
-    accepted_tenders:  int = 0
-    accepted_bids:     int = 0
-    accepted_vendors:  int = 0
-    quarantined_rows:  int = 0
-    quarantine_ids:    list[int] = Field(default_factory=list)
-    errors:            list[str] = Field(default_factory=list)
-    analysis:          Optional[dict[str, Any]] = None
-    activity_id:       Optional[int] = None
+    source_file:            str
+    total_rows:             int
+    accepted_tenders:       int = 0
+    accepted_bids:          int = 0
+    accepted_vendors:       int = 0
+    accepted_relationships: int = 0
+    quarantined_rows:       int = 0
+    quarantine_ids:         list[int] = Field(default_factory=list)
+    errors:                 list[str] = Field(default_factory=list)
+    analysis:               Optional[dict[str, Any]] = None
+    activity_id:            Optional[int] = None
+    batch_id:               Optional[str] = None
+    file_hash:              Optional[str] = None
+    provenance:             str = "user_upload"
+    status:                 str = "completed"
+    progress_pct:           float = 100.0
+    duplicate_skipped:      bool = False
 
 
 class IngestHistoryItem(BaseModel):
-    id:                int
-    source_file:       str
-    sheet:             str
-    total_rows:        int
-    accepted_tenders:  int = 0
-    accepted_bids:     int = 0
-    accepted_vendors:  int = 0
-    quarantined_rows:  int = 0
-    quarantine_ids:    list[int] = Field(default_factory=list)
-    analysis:          Optional[dict[str, Any]] = None
-    created_at:        str
-    actor:             str = "admin"
+    id:                     int
+    batch_id:               Optional[str] = None
+    source_file:            str
+    sheet:                  str
+    file_hash:              Optional[str] = None
+    provenance:             str = "user_upload"
+    status:                 str = "completed"
+    progress_pct:           float = 100.0
+    total_rows:             int
+    accepted_tenders:       int = 0
+    accepted_bids:          int = 0
+    accepted_vendors:       int = 0
+    accepted_relationships: int = 0
+    quarantined_rows:       int = 0
+    quarantine_ids:         list[int] = Field(default_factory=list)
+    analysis:               Optional[dict[str, Any]] = None
+    created_at:             str
+    actor:                  str = "system"
 
 
 class IngestStatsResponse(BaseModel):

@@ -88,8 +88,6 @@ export default {
         "card":      "0 1px 3px 0 rgb(0 0 0 / .07), 0 1px 2px -1px rgb(0 0 0 / .05)",
         "card-md":   "0 4px 12px -2px rgb(0 0 0 / .08), 0 2px 4px -2px rgb(0 0 0 / .05)",
         "card-lg":   "0 10px 30px -5px rgb(0 0 0 / .10), 0 4px 6px -4px rgb(0 0 0 / .05)",
-        "glow-critical": "0 0 0 3px rgb(239 68 68 / .35)",
-        "glow-indigo":   "0 0 0 3px rgb(99 102 241 / .30)",
         "sidebar":   "-4px 0 24px rgb(0 0 0 / .25)",
         "inner-sm":  "inset 0 1px 3px rgb(0 0 0 / .08)",
       },
@@ -102,33 +100,13 @@ export default {
         "grid": "40px 40px",
       },
       keyframes: {
-        "pulse-glow": {
-          "0%, 100%": { boxShadow: "0 0 0 0 rgb(239 68 68 / .5)" },
-          "50%":       { boxShadow: "0 0 0 8px rgb(239 68 68 / 0)" },
-        },
         "slide-in-right": {
           "0%":   { transform: "translateX(100%)", opacity: "0" },
           "100%": { transform: "translateX(0)",    opacity: "1" },
         },
-        "count-up": {
-          "0%":   { opacity: "0", transform: "translateY(8px)" },
-          "100%": { opacity: "1", transform: "translateY(0)" },
-        },
-        "shimmer": {
-          "0%":   { backgroundPosition: "-200% 0" },
-          "100%": { backgroundPosition: "200% 0" },
-        },
-        "connect": {
-          "0%, 100%": { transform: "scale(1)",    opacity: "1"   },
-          "50%":      { transform: "scale(1.35)", opacity: ".65" },
-        },
       },
       animation: {
-        "pulse-glow":  "pulse-glow 2s ease-in-out infinite",
         "slide-right": "slide-in-right .3s ease-out",
-        "count-up":    "count-up .5s ease-out both",
-        "shimmer":     "shimmer 2s linear infinite",
-        "connect":     "connect 1.6s ease-in-out infinite",
       },
     },
   },

@@ -4,8 +4,15 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     # Application
     APP_NAME: str = "TenderGuard AI"
-    APP_VERSION: str = "0.1.0"
+    APP_VERSION: str = "0.2.0"
+    ENVIRONMENT: str = "development"
     DEBUG: bool = False
+
+    # Security
+    JWT_SECRET_KEY: str = ""
+    DEFAULT_USER_EMAIL: str = "user@tenderguard.gov"
+    DEFAULT_USER_NAME: str = "TenderGuard User"
+    DEFAULT_USER_PASSWORD: str = "demo123"
 
     # Database
     DATABASE_URL: str = "postgresql://tenderguard:tenderguard@db:5432/tenderguard"
@@ -15,24 +22,18 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins_list(self) -> list[str]:
-        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",")]
+        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
 
     # ── Risk scoring weights (must sum to 1.0) ───────────────────────────
-    # Tunable at demo time via environment variables or .env file.
-    SCORE_WEIGHT_PRICE_ANOMALY:    float = 0.40   # Isolation Forest sub-score
-    SCORE_WEIGHT_REPEATED_WINNER:  float = 0.30   # vendor win-rate sub-score
-    SCORE_WEIGHT_VENDOR_RELATION:  float = 0.30   # related-bidder sub-score
+    SCORE_WEIGHT_PRICE_ANOMALY:    float = 0.40
+    SCORE_WEIGHT_REPEATED_WINNER:  float = 0.30
+    SCORE_WEIGHT_VENDOR_RELATION:  float = 0.30
 
-    # Isolation Forest contamination — expected fraction of outlier bids
     ISOLATION_FOREST_CONTAMINATION: float = 0.10
-
-    # How many past tenders (per department) to look back for repeated-winner
     REPEATED_WINNER_WINDOW: int = 50
 
-    # Model version string stamped on every RiskAssessment row
-    SCORING_MODEL_VERSION: str = "trained-xgb-v2.0"
+    SCORING_MODEL_VERSION: str = "v3.1-calibrated-leakage-free"
 
-    # Part 1: Trained Model Paths
     MODEL_DIR: str = "ml"
     MODEL_FILE: str = "composite_xgb.joblib"
     MODEL_METADATA_FILE: str = "model_metadata.json"

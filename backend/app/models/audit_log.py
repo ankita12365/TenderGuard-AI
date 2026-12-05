@@ -1,5 +1,5 @@
 """
-AuditLog — Tamper-Evident SHA-256 Backward-Linked Cryptographic Blockchain Ledger.
+AuditLog — Tamper-Evident SHA-256 Backward-Linked Cryptographic Audit Ledger.
 """
 from __future__ import annotations
 from sqlalchemy import Column, Integer, String, Text, DateTime

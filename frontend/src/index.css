@@ -33,133 +33,43 @@
 }
 
 /* ── Custom keyframes ──────────────────────────────────────────────────────── */
-@keyframes gradient-shift {
-  0%, 100% { background-position: 0% 50%; }
-  50%       { background-position: 100% 50%; }
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
-@keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50%       { transform: translateY(-8px); }
-}
-
-@keyframes glow-pulse {
-  0%, 100% { box-shadow: 0 0 8px 2px rgba(99,102,241,0.3); }
-  50%       { box-shadow: 0 0 20px 6px rgba(99,102,241,0.6); }
-}
-
-@keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  15%       { transform: translateX(-6px); }
-  30%       { transform: translateX(6px); }
-  45%       { transform: translateX(-4px); }
-  60%       { transform: translateX(4px); }
-  75%       { transform: translateX(-2px); }
-  90%       { transform: translateX(2px); }
-}
-
-@keyframes shimmer-slide {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(200%); }
-}
-
-@keyframes border-glow {
-  0%, 100% { box-shadow: 0 0 0 1px rgba(99,102,241,0.3), 0 0 8px rgba(99,102,241,0.2); }
-  50%       { box-shadow: 0 0 0 2px rgba(99,102,241,0.6), 0 0 20px rgba(99,102,241,0.4); }
-}
-
-@keyframes orbit {
-  from { transform: rotate(0deg) translateX(28px) rotate(0deg); }
-  to   { transform: rotate(360deg) translateX(28px) rotate(-360deg); }
-}
-
-@keyframes bounce-light {
-  0%, 100% { transform: translateY(0); }
-  50%       { transform: translateY(-4px); }
-}
-
-@keyframes fade-in-up {
-  from { opacity: 0; transform: translateY(16px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* ── Animation utility classes ─────────────────────────────────────────────── */
-.animate-float        { animation: float 4s ease-in-out infinite; }
-.animate-glow         { animation: glow-pulse 2.5s ease-in-out infinite; }
-.animate-border-glow  { animation: border-glow 2.5s ease-in-out infinite; }
-.animate-shake        { animation: shake 0.5s ease-in-out; }
-.animate-bounce-light { animation: bounce-light 2s ease-in-out infinite; }
-.animate-fade-in-up   { animation: fade-in-up 0.5s ease-out forwards; }
+/* ── Minimal animation utility classes ─────────────────────────────────────── */
+.animate-fade-in { animation: fade-in 0.3s ease-out; }
 
 @layer components {
 
   /* ── Cards ──────────────────────────────────────────────────────────────── */
   .card {
-    @apply bg-white rounded-2xl border border-surface-200
-           shadow-card p-5;
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-  }
-  .card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 30px rgba(0,0,0,0.08);
+    @apply bg-white rounded-xl border border-surface-200 shadow-sm p-5;
   }
   .card-elevated {
-    @apply bg-white rounded-2xl border border-surface-200
-           shadow-card-md p-5;
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-  }
-  .card-elevated:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 12px 40px rgba(0,0,0,0.1);
+    @apply bg-white rounded-xl border border-surface-200 shadow-md p-5;
   }
   .dark .card,
   .dark .card-elevated {
     @apply bg-navy-800 border-navy-700;
   }
-  .dark .card:hover,
-  .dark .card-elevated:hover {
-    box-shadow: 0 8px 30px rgba(0,0,0,0.3);
-  }
 
   /* ── Buttons ─────────────────────────────────────────────────────────────── */
   .btn {
-    @apply inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold
-           transition-all duration-200 focus-visible:outline-none
-           focus-visible:ring-2 focus-visible:ring-offset-2 active:scale-[.97];
-    position: relative;
-    overflow: hidden;
-  }
-  /* Shimmer overlay on hover */
-  .btn::after {
-    content: '';
-    position: absolute;
-    top: 0; left: 0;
-    width: 40%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
-    transform: translateX(-150%);
-    transition: none;
-  }
-  .btn:hover::after {
-    animation: shimmer-slide 0.5s ease-in-out;
+    @apply inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold
+           transition-colors duration-150 focus-visible:outline-none
+           focus-visible:ring-2 focus-visible:ring-offset-2;
   }
   .btn-primary {
-    @apply btn bg-indigo-600 text-white hover:bg-indigo-500
+    @apply btn bg-indigo-600 text-white hover:bg-indigo-700
            focus-visible:ring-indigo-500
-           disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100;
-  }
-  .btn-primary:hover {
-    box-shadow: 0 4px 16px rgba(99,102,241,0.4);
-    transform: translateY(-1px);
+           disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-secondary {
-    @apply btn bg-white text-surface-700 border border-surface-200
-           hover:bg-surface-50 hover:border-surface-300
+    @apply btn bg-white text-surface-700 border border-surface-300
+           hover:bg-surface-50
            focus-visible:ring-indigo-500;
-  }
-  .btn-secondary:hover {
-    box-shadow: 0 2px 12px rgba(0,0,0,0.08);
-    transform: translateY(-1px);
   }
   .btn-ghost {
     @apply btn text-surface-600 hover:bg-surface-100 hover:text-surface-800
@@ -169,32 +79,22 @@
     @apply btn bg-red-500 text-white hover:bg-red-600
            focus-visible:ring-red-500;
   }
-  .btn-danger:hover {
-    box-shadow: 0 4px 16px rgba(239,68,68,0.4);
-    transform: translateY(-1px);
-  }
   .dark .btn-secondary {
     @apply bg-navy-700 text-navy-100 border-navy-600 hover:bg-navy-600;
   }
 
   /* ── Form inputs ─────────────────────────────────────────────────────────── */
   .input {
-    @apply w-full rounded-xl border border-surface-200 px-3.5 py-2.5 text-sm
+    @apply w-full rounded-lg border border-surface-300 px-3.5 py-2.5 text-sm
            bg-white text-surface-800
-           focus:outline-none focus:ring-2 focus:ring-indigo-500/40
-           focus:border-indigo-400
+           focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500
            disabled:bg-surface-50 disabled:cursor-not-allowed;
-    transition: border-color 0.2s, box-shadow 0.2s;
-  }
-  .input:focus {
-    box-shadow: 0 0 0 3px rgba(99,102,241,0.15);
   }
   .dark .input {
-    @apply bg-navy-700 border-navy-600 text-navy-100
-           focus:border-indigo-400;
+    @apply bg-navy-700 border-navy-600 text-navy-100;
   }
   .label {
-    @apply block text-[11px] font-bold text-surface-500 uppercase tracking-widest mb-1.5;
+    @apply block text-xs font-semibold text-surface-600 mb-1.5;
   }
 
   /* ── Tables ──────────────────────────────────────────────────────────────── */
@@ -215,58 +115,37 @@
 
   /* ── Typography ──────────────────────────────────────────────────────────── */
   .page-title {
-    @apply text-2xl font-extrabold tracking-tight text-surface-900;
-    animation: fade-in-up 0.4s ease-out both;
+    @apply text-2xl font-bold tracking-tight text-surface-900;
   }
   .page-subtitle {
     @apply text-sm text-surface-500 mt-1;
-    animation: fade-in-up 0.5s ease-out 0.05s both;
   }
   .dark .page-title   { @apply text-navy-50; }
   .dark .page-subtitle { @apply text-navy-400; }
 
   /* ── Sidebar ─────────────────────────────────────────────────────────────── */
   .sidebar-link {
-    @apply relative flex items-center gap-3 px-3 py-2.5 rounded-xl
+    @apply relative flex items-center gap-3 px-3 py-2.5 rounded-lg
            text-sm font-medium text-navy-300
            hover:text-white hover:bg-navy-700/60
-           cursor-pointer;
-    transition: color 0.15s, background-color 0.15s, transform 0.15s;
-  }
-  .sidebar-link:hover {
-    transform: translateX(2px);
-  }
-  .sidebar-link:hover svg {
-    animation: bounce-light 0.5s ease;
+           cursor-pointer transition-colors duration-150;
   }
   .sidebar-link.active {
-    @apply text-white;
+    @apply text-white bg-navy-700;
   }
 
   /* ── Badge base ──────────────────────────────────────────────────────────── */
   .badge {
-    @apply inline-flex items-center gap-1.5 rounded-full text-xs font-bold
+    @apply inline-flex items-center gap-1.5 rounded-full text-xs font-semibold
            ring-1 px-2.5 py-1;
-    transition: transform 0.15s, box-shadow 0.15s;
   }
-  .badge:hover { transform: scale(1.05); }
 
   /* ── Skeleton shimmer ────────────────────────────────────────────────────── */
   .skeleton {
-    @apply rounded-lg bg-gradient-to-r from-surface-200 via-surface-100 to-surface-200
-           bg-[length:200%_100%] animate-shimmer;
+    @apply rounded-lg bg-surface-200 animate-pulse;
   }
   .dark .skeleton {
-    @apply from-navy-700 via-navy-600 to-navy-700;
-  }
-
-  /* ── Hover lift utility ──────────────────────────────────────────────────── */
-  .hover-lift {
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-  }
-  .hover-lift:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 12px 32px rgba(0,0,0,0.12);
+    @apply bg-navy-700;
   }
 }
 

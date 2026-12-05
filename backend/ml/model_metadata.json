@@ -1,64 +1,213 @@
 {
   "model_name": "TenderGuard Composite XGBoost Classifier",
-  "model_version": "v2.0-calibrated-production",
-  "trained_at": "2026-10-26T14:11:36.306338",
+  "model_version": "v3.1-calibrated-leakage-free",
+  "trained_at": "2026-12-05T07:25:24.303293",
   "random_seed": 42,
+  "leakage_fix": "Features computed via app.services.feature_pipeline.compute_time_aware_dataset_features using strictly prior tenders (published_date < t.published_date). Zero label access.",
+  "feature_engineering": "time-aware label-free structural & historical bid statistics",
+  "split_strategy": "chronological_date_grouped",
   "total_records": 31021,
+  "dataset_provenance": {
+    "source_counts": {
+      "kaggle_real": 31021
+    },
+    "anomaly_counts": {
+      "none": 26198,
+      "price_outlier": 2171,
+      "vendor_collusion": 1551,
+      "repeated_winner": 1101
+    },
+    "real_clean_records": 26198,
+    "synthetic_anomaly_records": 4823
+  },
   "split": {
-    "train": 21714,
-    "val": 4653,
-    "test": 4654
+    "train": 21723,
+    "val": 4663,
+    "test": 4635
+  },
+  "class_distribution": {
+    "train_fraud_rate": 0.168,
+    "val_fraud_rate": 0.1237,
+    "test_fraud_rate": 0.1286
   },
   "features": [
-    "price_anomaly",
-    "repeated_winner",
-    "vendor_relation",
-    "bid_rotation",
-    "cover_bidding",
-    "complementary_bidding",
-    "collusion_emergence"
+    "price_anomaly_zscore",
+    "price_spread_ratio",
+    "bid_count_norm",
+    "min_ratio",
+    "bid_tightness",
+    "win_rate_dept",
+    "repeated_winner_flag"
   ],
-  "feature_importance": {
-    "cover_bidding": 0.4937764108181,
-    "bid_rotation": 0.23922263085842133,
-    "repeated_winner": 0.11765847355127335,
-    "price_anomaly": 0.0993831530213356,
-    "vendor_relation": 0.02811404876410961,
-    "complementary_bidding": 0.018040208145976067,
-    "collusion_emergence": 0.0038051134906709194
+  "feature_importance_xgb": {
+    "repeated_winner_flag": 0.591712,
+    "bid_tightness": 0.224522,
+    "win_rate_dept": 0.094539,
+    "price_spread_ratio": 0.068736,
+    "min_ratio": 0.009201,
+    "bid_count_norm": 0.007111,
+    "price_anomaly_zscore": 0.004179
   },
-  "metrics": {
-    "roc_auc": 0.9997,
-    "precision": 0.9972,
-    "recall": 0.9931,
-    "f1_score": 0.9952,
-    "accuracy": 0.9985,
-    "cv_f1_5fold_mean": 0.9983,
-    "cv_f1_5fold_std": 0.0011,
-    "cv_auc_5fold_mean": 1.0
+  "shap_mean_abs": {
+    "bid_tightness": 0.66368,
+    "repeated_winner_flag": 0.38539,
+    "price_spread_ratio": 0.19651,
+    "win_rate_dept": 0.14031,
+    "min_ratio": 0.06953,
+    "bid_count_norm": 0.03827,
+    "price_anomaly_zscore": 0.00949
   },
-  "confusion_matrix": {
-    "true_negatives": 3928,
-    "false_positives": 2,
-    "false_negatives": 5,
-    "true_positives": 719
-  },
-  "calibration": {
-    "isolation_forest_contamination": 0.1,
-    "repeated_winner_threshold": 0.5,
-    "window_size": 20,
-    "risk_cutoffs": {
-      "critical": 80,
-      "high": 51,
-      "medium": 26,
-      "low": 0
+  "ablation_study": {
+    "price_anomaly_zscore": {
+      "roc_auc": 0.8186,
+      "pr_auc": 0.7115
+    },
+    "price_spread_ratio": {
+      "roc_auc": 0.8226,
+      "pr_auc": 0.714
+    },
+    "bid_count_norm": {
+      "roc_auc": 0.8131,
+      "pr_auc": 0.712
+    },
+    "min_ratio": {
+      "roc_auc": 0.8174,
+      "pr_auc": 0.7074
+    },
+    "bid_tightness": {
+      "roc_auc": 0.8186,
+      "pr_auc": 0.6983
+    },
+    "win_rate_dept": {
+      "roc_auc": 0.8245,
+      "pr_auc": 0.7181
+    },
+    "repeated_winner_flag": {
+      "roc_auc": 0.8211,
+      "pr_auc": 0.7141
     }
   },
+  "ablation_auc_without_feature": {
+    "price_anomaly_zscore": 0.8186,
+    "price_spread_ratio": 0.8226,
+    "bid_count_norm": 0.8131,
+    "min_ratio": 0.8174,
+    "bid_tightness": 0.8186,
+    "win_rate_dept": 0.8245,
+    "repeated_winner_flag": 0.8211
+  },
+  "calibration": {
+    "method": "isotonic",
+    "validation_brier_score": 0.0492,
+    "test_brier_before_calibration": 0.0908,
+    "test_brier_after_calibration": 0.0499,
+    "test_log_loss_before": 0.3429,
+    "test_log_loss_after": 0.2017
+  },
+  "metrics": {
+    "xgboost": {
+      "accuracy": 0.9469,
+      "precision": 1.0,
+      "recall": 0.5872,
+      "f1_score": 0.74,
+      "roc_auc": 0.8253,
+      "pr_auc": 0.6912,
+      "brier_score": 0.0499,
+      "log_loss": 0.2017,
+      "confusion_matrix": {
+        "TN": 4039,
+        "FP": 0,
+        "FN": 246,
+        "TP": 350
+      },
+      "cv_auc_mean": 0.8754,
+      "cv_auc_std": 0.0129,
+      "cv_f1_mean": 0.8129,
+      "cv_f1_std": 0.018
+    },
+    "xgboost_uncalibrated": {
+      "accuracy": 0.9469,
+      "precision": 1.0,
+      "recall": 0.5872,
+      "f1_score": 0.74,
+      "roc_auc": 0.8295,
+      "pr_auc": 0.7098,
+      "brier_score": 0.0908,
+      "log_loss": 0.3429,
+      "confusion_matrix": {
+        "TN": 4039,
+        "FP": 0,
+        "FN": 246,
+        "TP": 350
+      }
+    },
+    "logistic_regression": {
+      "accuracy": 0.9441,
+      "precision": 1.0,
+      "recall": 0.5654,
+      "f1_score": 0.7224,
+      "roc_auc": 0.7439,
+      "pr_auc": 0.6673,
+      "brier_score": 0.0846,
+      "log_loss": 0.3243,
+      "confusion_matrix": {
+        "TN": 4039,
+        "FP": 0,
+        "FN": 259,
+        "TP": 337
+      }
+    },
+    "random_forest": {
+      "accuracy": 0.9469,
+      "precision": 1.0,
+      "recall": 0.5872,
+      "f1_score": 0.74,
+      "roc_auc": 0.8295,
+      "pr_auc": 0.7163,
+      "brier_score": 0.0765,
+      "log_loss": 0.2994,
+      "confusion_matrix": {
+        "TN": 4039,
+        "FP": 0,
+        "FN": 246,
+        "TP": 350
+      }
+    }
+  },
+  "per_anomaly_evaluation": {
+    "none": {
+      "count": 4039,
+      "provenance": "real_clean_records",
+      "false_positive_rate": 0.0
+    },
+    "price_outlier": {
+      "count": 355,
+      "provenance": "synthetic_anomaly_injection",
+      "recall": 0.9859,
+      "mean_predicted_prob": 0.9798
+    },
+    "vendor_collusion": {
+      "count": 241,
+      "provenance": "synthetic_anomaly_injection",
+      "recall": 0.0,
+      "mean_predicted_prob": 0.0624
+    }
+  },
+  "best_model": "xgboost",
   "hyperparameters": {
-    "n_estimators": 150,
+    "n_estimators": 300,
     "max_depth": 4,
-    "learning_rate": 0.08,
-    "subsample": 0.85,
-    "colsample_bytree": 0.85
-  }
+    "learning_rate": 0.05,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "scale_pos_weight": 4.952,
+    "early_stopping_rounds": 20
+  },
+  "risk_cutoffs": {
+    "critical": 76,
+    "high": 51,
+    "medium": 26,
+    "low": 0
+  },
+  "inference_note": "Training and live inference share app.services.feature_pipeline. Probabilities are calibrated on the validation split, and local explanations use exact TreeSHAP contributions from the underlying XGBoost booster."
 }

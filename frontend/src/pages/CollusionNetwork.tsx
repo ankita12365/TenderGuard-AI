@@ -4,12 +4,12 @@ import {
   Share2, ShieldAlert, AlertTriangle, Users, Filter,
   Clock, RefreshCw, Eye, Sparkles, Building2, Link2, ExternalLink
 } from "lucide-react";
-import { fetchCollusionGraph } from "@/services/api";
-import type { CollusionNetworkResponse, CollusionNode, CollusionLink, EmergingCartel } from "@/types";
+import { fetchCollusionGraph, exploreCollusionSubgraph } from "@/services/api";
+import type { CollusionNetworkResponse, CollusionNode, CollusionLink, CollusionExploreResponse, EmergingCartel } from "@/types";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import ErrorBanner from "@/components/ErrorBanner";
 import RiskBadge from "@/components/RiskBadge";
-import ExaminerDemoBanner, { type DemoScript } from "@/components/ExaminerDemoBanner";
+import EdgeDetailsModal from "@/components/EdgeDetailsModal";
 import { Link } from "react-router-dom";
 
 const CLUSTER_COLORS = [
@@ -28,6 +28,25 @@ export default function CollusionNetwork() {
   const [selectedNode, setSelectedNode] = useState<CollusionNode | null>(null);
   const [selectedCartel, setSelectedCartel] = useState<EmergingCartel | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedEdge, setSelectedEdge] = useState<{ link: CollusionLink; source: CollusionNode; target: CollusionNode } | null>(null);
+  const [exploreMode, setExploreMode] = useState<"bfs" | "dfs">("bfs");
+  const [exploreResult, setExploreResult] = useState<CollusionExploreResponse | null>(null);
+
+  const runExplore = async (mode: "bfs" | "dfs") => {
+    if (!selectedNode) return;
+    setExploreMode(mode);
+    try {
+      const res = await exploreCollusionSubgraph(
+        selectedNode.id,
+        mode,
+        3,
+        selectedDept === "all" ? undefined : selectedDept
+      );
+      setExploreResult(res);
+    } catch {
+      setExploreResult(null);
+    }
+  };
 
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -119,21 +138,10 @@ export default function CollusionNetwork() {
     }).filter(item => item.vendor !== undefined);
   }, [selectedNode, connectedLinks, data]);
 
-  const COLLUSION_DEMO_SCRIPT: DemoScript = {
-    pageTitle: "Collusion Network & Temporal Cartel Drift Explorer",
-    patentClaim: "Patent Novelty Claim 1",
-    badge: "Louvain Graph Modularity",
-    whatIsDone: "We converted all 31,021 procurement records into a dynamic co-bidding bipartite graph. The AI automatically clustered bidding rings using Louvain Community Detection and applied exponential temporal decay to detect newly emerging cartel drift.",
-    whyDone: "In government procurement, corrupt vendors take turns winning bids while submitting fake cover bids to keep prices high. Looking at tenders one-by-one never catches this because each tender looks clean. Only a full graph network reveals the repeating ring.",
-    useAndImpact: "Anti-corruption investigators can visually inspect vendor clusters, see which cartels have high win rates, and stop suspicious vendors before contracts are awarded.",
-    examinerScript: "Respected examiners, traditional anti-fraud systems evaluate each tender in isolation. Patent Novelty Claim 1 projects procurement as a global dynamic graph. Using Louvain community modularity, the system groups vendors that repeatedly co-bid together. If a cartel suddenly begins bidding aggressively in a new department, the temporal embedding drift flags it as an 'Emerging Cartel' before awards are made. Clicking any vendor node immediately reveals their shared directors and cartel ties.",
-  };
-
   const handleRunDemo = () => {
     setMinCoBids(1);
     setTimeDecay(true);
     if (data?.nodes && data.nodes.length > 0) {
-      // Find highest risk node or top cartel node
       const topNode = data.nodes.find(n => n.risk_category === "critical" || n.risk_category === "high") || data.nodes[0];
       setSelectedNode(topNode);
       if (data.emerging_cartels && data.emerging_cartels.length > 0) {
@@ -144,18 +152,12 @@ export default function CollusionNetwork() {
 
   return (
     <div className="space-y-6">
-      {/* 1-Click Examiner Demo Banner */}
-      <ExaminerDemoBanner
-        script={COLLUSION_DEMO_SCRIPT}
-        onRunDemo={handleRunDemo}
-      />
-
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-surface-200 dark:border-navy-800">
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
-              Patent Novelty Claim 1
+              Cartel Analysis
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-pink-500/10 text-pink-500 border border-pink-500/20 flex items-center gap-1">
               <Sparkles size={12} /> Temporal Drift AI
@@ -195,13 +197,26 @@ export default function CollusionNetwork() {
               className="px-3 py-1.5 rounded-xl text-xs bg-white dark:bg-navy-950 border border-surface-200 dark:border-navy-800 text-surface-900 dark:text-white font-semibold"
             >
               <option value="all">All Departments (Cross-Ministry Network)</option>
-              <option value="Ministry of Finance">Ministry of Finance</option>
-              <option value="Department of Information Technology">Department of Information Technology</option>
-              <option value="National Roads Authority">National Roads Authority</option>
-              <option value="Ministry of Health">Ministry of Health</option>
-              <option value="Department of Defence">Department of Defence</option>
-              <option value="Municipal Services Board">Municipal Services Board</option>
+              {(data?.departments || []).map(dept => (
+                <option key={dept} value={dept}>{dept}</option>
+              ))}
             </select>
+            {selectedNode && (
+              <div className="flex items-center gap-1 ml-2">
+                <button
+                  onClick={() => runExplore("bfs")}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 text-indigo-500 border border-indigo-500/20 hover:bg-indigo-500/20"
+                >
+                  BFS Neighborhood
+                </button>
+                <button
+                  onClick={() => runExplore("dfs")}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-violet-500/10 text-violet-500 border border-violet-500/20 hover:bg-violet-500/20"
+                >
+                  DFS Path
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Vendor Focus Dropdown */}
@@ -334,6 +349,12 @@ export default function CollusionNetwork() {
                       strokeWidth={isEmerging ? 3 : isCollusive ? 2.5 : isSelected ? 2 : Math.max(1, link.weight * 1.5)}
                       strokeDasharray={link.shared_director || link.shared_address ? "4 3" : undefined}
                       strokeOpacity={isSelected ? 1.0 : isEmerging || isCollusive ? 0.85 : 0.35}
+                      className="cursor-pointer hover:stroke-indigo-400 transition-all"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedEdge({ link, source: s, target: t });
+                      }}
+                      style={{ pointerEvents: 'stroke' }}
                     />
                   );
                 })}
@@ -494,6 +515,32 @@ export default function CollusionNetwork() {
                   >
                     View Complete Vendor Profile <ExternalLink size={13} />
                   </Link>
+
+                  {exploreResult && (
+                    <div className="mt-3 p-3 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-2 text-xs">
+                      <div className="flex items-center justify-between font-bold text-indigo-500">
+                        <span>{exploreResult.mode.toUpperCase()} Traversal (Depth ≤ {exploreResult.max_depth})</span>
+                        <button onClick={() => setExploreResult(null)} className="text-[10px] underline">Clear</button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {exploreResult.traversal_order.map((step, i) => (
+                          <span key={step.vendor_id} className="px-2 py-0.5 rounded bg-surface-100 dark:bg-navy-800 border border-surface-200 dark:border-navy-700 font-mono text-[10px]">
+                            {i + 1}. {step.name} (d={step.depth})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {data?.bipartite_stats && (
+                    <div className="mt-2 text-[10px] text-surface-500 dark:text-navy-400 flex flex-wrap gap-2">
+                      <span>Observed edges: <strong>{data.bipartite_stats.observed_edges}</strong></span>
+                      <span>·</span>
+                      <span>Inferred co-bid edges: <strong>{data.bipartite_stats.inferred_edges}</strong></span>
+                      <span>·</span>
+                      <span>Bipartite tenders: <strong>{data.bipartite_stats.tender_nodes}</strong></span>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="py-8 text-center text-xs text-surface-400 dark:text-navy-500">
@@ -552,6 +599,17 @@ export default function CollusionNetwork() {
           </div>
         </div>
       )}
+
+      {/* Edge Details Modal */}
+      {selectedEdge && (
+        <EdgeDetailsModal
+          link={selectedEdge.link}
+          sourceNode={selectedEdge.source}
+          targetNode={selectedEdge.target}
+          onClose={() => setSelectedEdge(null)}
+        />
+      )}
     </div>
   );
 }
+

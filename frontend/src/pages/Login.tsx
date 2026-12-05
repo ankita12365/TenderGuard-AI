@@ -20,26 +20,10 @@ const FEATURES = [
   { icon: <Shield size={16} />,    text: "Forensic audit reports" },
 ];
 
-const DEMO_ROLES = [
-  {
-    role: "admin"   as const,
-    label: "Admin",
-    desc: "Full access · Upload data · Manage users",
-    email: "admin@tenderguard.gov",
-    pass: "admin123",
-    color: "border-indigo-500/60 hover:border-indigo-400 hover:bg-indigo-900/30",
-    badge: "bg-indigo-900/60 text-indigo-300 border-indigo-700",
-  },
-  {
-    role: "auditor" as const,
-    label: "Auditor",
-    desc: "Review queue · Risk trends · Read-only",
-    email: "auditor@tenderguard.gov",
-    pass: "audit123",
-    color: "border-violet-500/60 hover:border-violet-400 hover:bg-violet-900/30",
-    badge: "bg-violet-900/60 text-violet-300 border-violet-700",
-  },
-];
+const DEMO_CREDENTIALS = {
+  email: "user@tenderguard.gov",
+  password: "demo123",
+};
 
 export default function Login() {
   const { login } = useAuth();
@@ -68,9 +52,9 @@ export default function Login() {
     }
   };
 
-  const fillDemo = (role: typeof DEMO_ROLES[0]) => {
-    setEmail(role.email);
-    setPassword(role.pass);
+  const fillDemo = () => {
+    setEmail(DEMO_CREDENTIALS.email);
+    setPassword(DEMO_CREDENTIALS.password);
     setError(null);
   };
 
@@ -178,14 +162,9 @@ export default function Login() {
           </motion.div>
         </div>
 
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 1 }}
-          className="text-white/20 text-xs"
-        >
-          College Project · Mid-Semester Prototype
-        </motion.p>
+        <p className="text-white/30 text-xs">
+          TenderGuard AI · Government Procurement Risk Intelligence
+        </p>
       </div>
 
       {/* ── Right side — login form ─── */}
@@ -298,44 +277,28 @@ export default function Login() {
 
             {/* Demo credentials */}
             <div className="mt-6">
-              <p className="text-[11px] font-bold text-white/30 uppercase tracking-widest mb-2.5 text-center">
-                🔑 Demo Accounts — Click to Fill
+              <p className="text-xs text-white/40 mb-3 text-center">
+                Demo credentials for testing
               </p>
-              <div className="grid grid-cols-2 gap-2">
-                {DEMO_ROLES.map((r, i) => (
-                  <motion.button
-                    key={r.role}
-                    id={`demo-${r.role}`}
-                    type="button"
-                    onClick={() => fillDemo(r)}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.4 + i * 0.1 }}
-                    whileHover={{ scale: 1.03, y: -2 }}
-                    whileTap={{ scale: 0.97 }}
-                    className={`text-left px-3 py-2.5 rounded-xl bg-white/5 border transition-all ${r.color}`}
-                  >
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${r.badge}`}>
-                        {r.label}
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-white/40 leading-relaxed">{r.desc}</p>
-                    <p className="text-[10px] text-white/25 font-mono mt-1 truncate">{r.email}</p>
-                  </motion.button>
-                ))}
-              </div>
+              <motion.button
+                type="button"
+                onClick={fillDemo}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.4 }}
+                whileHover={{ scale: 1.02, y: -2 }}
+                whileTap={{ scale: 0.97 }}
+                className="w-full text-center px-4 py-3 rounded-xl bg-white/5 border border-indigo-500/40 hover:border-indigo-400 hover:bg-indigo-900/20 transition-all"
+              >
+                <p className="text-sm font-semibold text-white/90 mb-1">Click to fill demo login</p>
+                <p className="text-xs text-white/50 font-mono">{DEMO_CREDENTIALS.email}</p>
+              </motion.button>
             </div>
           </motion.div>
 
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.8 }}
-            className="mt-5 text-center text-[11px] text-white/20"
-          >
-            TenderGuard AI · College Project Demo · For evaluation purposes only
-          </motion.p>
+          <p className="mt-5 text-center text-[11px] text-white/30">
+            TenderGuard AI · Procurement Integrity &amp; Audit Platform
+          </p>
         </motion.div>
       </div>
     </div>

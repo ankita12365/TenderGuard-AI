@@ -1,61 +1,87 @@
 """
-Review & notes endpoints for auditors.
+Investigation & Case Review Workflow Endpoints — TenderGuard AI.
 
-PATCH /api/v1/tenders/{id}/review      update review_status
-PATCH /api/v1/tenders/{id}/notes       append or replace case notes
-GET   /api/v1/tenders/{id}/notes       fetch notes for a tender
-GET   /api/v1/review/queue             tenders sorted by risk, with review status
-GET   /api/v1/activity                 activity log (paginated, newest first)
-POST  /api/v1/activity                 append an activity log entry
+Supports:
+  PATCH /api/v1/tenders/{id}/review      update investigation status, priority, assignee, evidence, rationale & history
+  PATCH /api/v1/tenders/{id}/notes       append structured case note
+  GET   /api/v1/tenders/{id}/notes       fetch case notes
+  GET   /api/v1/review/queue             prioritized investigation queue
+  GET   /api/v1/activity                 activity log
+  POST  /api/v1/activity                 append activity log entry
 """
 from __future__ import annotations
+
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models.tender import Tender
-from app.models.risk_assessment import RiskAssessment
+from app.core.security import TokenPayload, get_current_user
 from app.models.activity_log import ActivityLog
+from app.models.risk_assessment import RiskAssessment
+from app.models.tender import Tender
+from app.services.audit import record_event
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+VALID_REVIEW_STATUSES = {
+    "pending",
+    "reviewed",
+    "escalated",
+    "FLAGGED_FOR_AUDIT",
+    "UNDER_INVESTIGATION",
+    "CLEARED",
+    "DISMISSED",
+    "ESCALATED_TO_ACB",
+}
+VALID_PRIORITIES = {"critical", "high", "medium", "low"}
 
-# ── Schemas ───────────────────────────────────────────────────────────────────
 
 class ReviewUpdate(BaseModel):
-    review_status: str          # "pending" | "reviewed" | "escalated"
-    reviewed_by:   Optional[str] = "auditor"
+    review_status:      str
+    priority:           Optional[str] = None
+    assigned_to:        Optional[str] = None
+    case_notes:         Optional[str] = None
+    evidence_links:     Optional[list[str]] = None
+    decision_rationale: Optional[str] = None
 
 
 class NoteEntry(BaseModel):
     text:       str
-    author:     str = "auditor"
+    author:     str = "user"
     created_at: Optional[str] = None
 
 
 class NotesUpdate(BaseModel):
     note: str
-    author: str = "auditor"
 
 
 class ReviewQueueItem(BaseModel):
-    tender_id:     int
-    title:         str
-    department:    Optional[str]
-    risk_score:    float
-    risk_category: str
-    review_status: str
-    assessment_id: int
-    generated_at:  str
-    days_ago:      int
-    flagged_factors: list[str]
+    tender_id:          int
+    title:              str
+    department:         Optional[str]
+    risk_score:         float
+    risk_category:      str
+    review_status:      str
+    priority:           str = "medium"
+    assigned_to:        Optional[str] = None
+    reviewed_by:        Optional[str] = None
+    reviewed_at:        Optional[str] = None
+    decision_rationale: Optional[str] = None
+    evidence_links:     list[str] = Field(default_factory=list)
+    decision_history:   list[dict[str, Any]] = Field(default_factory=list)
+    notes:              list[dict[str, Any]] = Field(default_factory=list)
+    assessment_id:      int
+    generated_at:       str
+    days_ago:           int
+    flagged_factors:    list[str]
 
 
 class ActivityOut(BaseModel):
@@ -68,13 +94,10 @@ class ActivityOut(BaseModel):
 
 
 class ActivityCreate(BaseModel):
-    actor:    str = "system"
     action:   str
     category: Optional[str] = None
     detail:   Optional[dict] = None
 
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _latest_ra(tender_id: int, db: Session) -> Optional[RiskAssessment]:
     return (
@@ -85,49 +108,109 @@ def _latest_ra(tender_id: int, db: Session) -> Optional[RiskAssessment]:
     )
 
 
-# ── Review status ─────────────────────────────────────────────────────────────
+def _safe_json_list(raw: Optional[str]) -> list[Any]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else [{"text": str(parsed), "author": "system"}]
+    except Exception:
+        return [{"text": raw, "author": "system"}]
+
 
 @router.patch("/tenders/{tender_id}/review")
 def update_review_status(
     tender_id: int,
     payload: ReviewUpdate,
     db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
 ):
     ra = _latest_ra(tender_id, db)
     if not ra:
         raise HTTPException(404, f"No assessment for tender {tender_id}")
-    valid = {"pending", "reviewed", "escalated"}
-    if payload.review_status not in valid:
-        raise HTTPException(422, f"review_status must be one of {valid}")
+    if payload.review_status not in VALID_REVIEW_STATUSES:
+        raise HTTPException(422, f"review_status must be one of {sorted(VALID_REVIEW_STATUSES)}")
+    if payload.priority and payload.priority.lower() not in VALID_PRIORITIES:
+        raise HTTPException(422, f"priority must be one of {sorted(VALID_PRIORITIES)}")
+
+    now = datetime.now(timezone.utc)
     ra.review_status = payload.review_status
-    ra.reviewed_by   = payload.reviewed_by
-    if payload.review_status in ("reviewed", "escalated"):
-        ra.reviewed_at = datetime.now(timezone.utc)
-    db.commit()
-    # Log
+    ra.reviewed_by = current_user.sub
+    ra.reviewed_at = now
+    if payload.priority:
+        ra.priority = payload.priority.lower()
+    if payload.assigned_to is not None:
+        ra.assigned_to = payload.assigned_to.strip() or None
+    if payload.evidence_links is not None:
+        ra.evidence_links = json.dumps([u.strip() for u in payload.evidence_links if u and u.strip()])
+    if payload.decision_rationale is not None:
+        ra.decision_rationale = payload.decision_rationale.strip() or None
+
+    if payload.case_notes and payload.case_notes.strip():
+        notes = _safe_json_list(ra.notes)
+        notes.append({
+            "text": payload.case_notes.strip(),
+            "author": current_user.sub,
+            "created_at": now.isoformat(),
+        })
+        ra.notes = json.dumps(notes)
+
+    history = _safe_json_list(ra.decision_history)
+    history.append({
+        "status": payload.review_status,
+        "priority": ra.priority or "medium",
+        "assigned_to": ra.assigned_to,
+        "rationale": payload.decision_rationale or "",
+        "actor": current_user.sub,
+        "timestamp": now.isoformat(),
+    })
+    ra.decision_history = json.dumps(history)
+
     db.add(ActivityLog(
-        actor=payload.reviewed_by or "auditor",
+        actor=current_user.sub,
         action="review_status_change",
         category="review",
-        detail=json.dumps({"tender_id": tender_id, "status": payload.review_status}),
+        detail=json.dumps({
+            "tender_id": tender_id,
+            "status": payload.review_status,
+            "priority": ra.priority,
+            "assigned_to": ra.assigned_to,
+        }),
     ))
+    record_event(
+        action="CASE_REVIEW_UPDATED",
+        entity_type="tender",
+        entity_id=tender_id,
+        actor=current_user.sub,
+        detail=f"Status={payload.review_status}, priority={ra.priority}, assigned_to={ra.assigned_to or 'unassigned'}",
+        db=db,
+    )
     db.commit()
-    return {"tender_id": tender_id, "review_status": ra.review_status}
+    return {
+        "tender_id": tender_id,
+        "review_status": ra.review_status,
+        "priority": ra.priority,
+        "assigned_to": ra.assigned_to,
+        "reviewed_by": ra.reviewed_by,
+        "decision_history": history,
+    }
 
-
-# ── Notes ─────────────────────────────────────────────────────────────────────
 
 @router.get("/tenders/{tender_id}/notes", response_model=list[NoteEntry])
-def get_notes(tender_id: int, db: Session = Depends(get_db)):
+def get_notes(
+    tender_id: int,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
     ra = _latest_ra(tender_id, db)
-    if not ra:
+    if not ra or not ra.notes:
         return []
-    if not ra.notes:
-        return []
-    try:
-        return [NoteEntry(**n) for n in json.loads(ra.notes)]
-    except Exception:
-        return []
+    entries = _safe_json_list(ra.notes)
+    out: list[NoteEntry] = []
+    for n in entries:
+        if isinstance(n, dict) and "text" in n:
+            out.append(NoteEntry(text=str(n["text"]), author=str(n.get("author", "system")), created_at=n.get("created_at")))
+    return out
 
 
 @router.patch("/tenders/{tender_id}/notes")
@@ -135,40 +218,43 @@ def append_note(
     tender_id: int,
     payload: NotesUpdate,
     db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
 ):
     ra = _latest_ra(tender_id, db)
     if not ra:
         raise HTTPException(404, f"No assessment for tender {tender_id}")
-    existing: list[dict] = []
-    if ra.notes:
-        try: existing = json.loads(ra.notes)
-        except Exception: existing = []
+    existing = _safe_json_list(ra.notes)
     existing.append({
-        "text":       payload.note,
-        "author":     payload.author,
+        "text": payload.note.strip(),
+        "author": current_user.sub,
         "created_at": datetime.now(timezone.utc).isoformat(),
     })
     ra.notes = json.dumps(existing)
+    record_event(
+        action="CASE_NOTE_ADDED",
+        entity_type="tender",
+        entity_id=tender_id,
+        actor=current_user.sub,
+        detail=f"Investigation note appended ({len(existing)} total).",
+        db=db,
+    )
     db.commit()
     return {"tender_id": tender_id, "note_count": len(existing)}
 
 
-# ── Review queue ──────────────────────────────────────────────────────────────
-
 @router.get("/review/queue", response_model=list[ReviewQueueItem])
 def get_review_queue(
-    status: Optional[str] = Query(None, description="pending|reviewed|escalated"),
-    limit:  int = Query(50, ge=1, le=200),
-    db:     Session = Depends(get_db),
+    status: Optional[str] = Query(None),
+    min_risk: float = Query(0.0, ge=0.0, le=100.0),
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
 ):
     """
-    Tenders sorted by risk score descending, with their review status.
-    Defaults to showing pending + escalated items first.
+    Prioritized investigation queue sorted by risk score descending.
+    Returns risk_score on 0–100 scale.
     """
     now = datetime.now(timezone.utc)
-
-    # Get latest RA per tender using a subquery
-    from sqlalchemy import func
     subq = (
         db.query(
             RiskAssessment.tender_id,
@@ -184,6 +270,8 @@ def get_review_queue(
         .join(RiskAssessment, RiskAssessment.id == subq.c.max_id)
         .filter(RiskAssessment.risk_score.isnot(None))
     )
+    if min_risk > 0:
+        q = q.filter(RiskAssessment.risk_score >= (min_risk / 100.0))
     if status:
         q = q.filter(RiskAssessment.review_status == status)
 
@@ -192,39 +280,55 @@ def get_review_queue(
     out: list[ReviewQueueItem] = []
     for (tender, ra) in rows:
         rcat = ra.risk_category.value if hasattr(ra.risk_category, "value") else str(ra.risk_category)
-        rstatus = ra.review_status or "pending"
+        rstatus = ra.review_status or "FLAGGED_FOR_AUDIT"
+        if rstatus == "pending":
+            rstatus = "FLAGGED_FOR_AUDIT"
+        score_100 = round(ra.risk_score * 100.0, 2) if ra.risk_score <= 1.0 else round(ra.risk_score, 2)
+
         flagged: list[str] = []
         if ra.explanation_json:
             try:
                 expl = json.loads(ra.explanation_json)
                 subs = expl.get("sub_scores", {})
-                flagged = [k for k, v in subs.items() if v >= 50]
+                flagged = [k for k, v in subs.items() if v >= 45]
+                if expl.get("risk_category") == "insufficient_data":
+                    rcat = "insufficient_data"
             except Exception:
                 pass
+
         gen_at = ra.generated_at or now
         days_ago = max(0, (now.replace(tzinfo=None) - gen_at.replace(tzinfo=None)).days)
+        default_prio = "critical" if score_100 >= 76 else "high" if score_100 >= 51 else "medium" if score_100 >= 26 else "low"
+
         out.append(ReviewQueueItem(
-            tender_id     = tender.id,
-            title         = tender.title,
-            department    = tender.department,
-            risk_score    = ra.risk_score,
-            risk_category = rcat,
-            review_status = rstatus,
-            assessment_id = ra.id,
-            generated_at  = gen_at.isoformat(),
-            days_ago      = days_ago,
-            flagged_factors = flagged,
+            tender_id=tender.id,
+            title=tender.title,
+            department=tender.department,
+            risk_score=score_100,
+            risk_category=rcat,
+            review_status=rstatus,
+            priority=ra.priority or default_prio,
+            assigned_to=ra.assigned_to,
+            reviewed_by=ra.reviewed_by,
+            reviewed_at=ra.reviewed_at.isoformat() if ra.reviewed_at else None,
+            decision_rationale=ra.decision_rationale,
+            evidence_links=_safe_json_list(ra.evidence_links),
+            decision_history=_safe_json_list(ra.decision_history),
+            notes=_safe_json_list(ra.notes),
+            assessment_id=ra.id,
+            generated_at=gen_at.isoformat(),
+            days_ago=days_ago,
+            flagged_factors=flagged,
         ))
     return out
 
 
-# ── Activity log ──────────────────────────────────────────────────────────────
-
 @router.get("/activity", response_model=list[ActivityOut])
 def list_activity(
     category: Optional[str] = Query(None),
-    limit:    int = Query(50, ge=1, le=200),
-    db:       Session = Depends(get_db),
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
 ):
     q = db.query(ActivityLog)
     if category:
@@ -234,8 +338,10 @@ def list_activity(
     for r in rows:
         detail = None
         if r.detail:
-            try: detail = json.loads(r.detail)
-            except Exception: detail = {"raw": r.detail}
+            try:
+                detail = json.loads(r.detail)
+            except Exception:
+                detail = {"raw": r.detail}
         out.append(ActivityOut(
             id=r.id, actor=r.actor, action=r.action,
             category=r.category, detail=detail,
@@ -245,17 +351,21 @@ def list_activity(
 
 
 @router.post("/activity", response_model=ActivityOut, status_code=201)
-def create_activity(payload: ActivityCreate, db: Session = Depends(get_db)):
+def create_activity(
+    payload: ActivityCreate,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
     entry = ActivityLog(
-        actor=payload.actor, action=payload.action,
+        actor=current_user.sub,
+        action=payload.action,
         category=payload.category,
         detail=json.dumps(payload.detail) if payload.detail else None,
     )
-    db.add(entry); db.commit(); db.refresh(entry)
-    detail = None
-    if entry.detail:
-        try: detail = json.loads(entry.detail)
-        except Exception: pass
+    db.add(entry)
+    db.commit()
+    db.refresh(entry)
+    detail = json.loads(entry.detail) if entry.detail else None
     return ActivityOut(
         id=entry.id, actor=entry.actor, action=entry.action,
         category=entry.category, detail=detail,

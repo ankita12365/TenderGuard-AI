@@ -3,7 +3,7 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowLeft, RefreshCw, Play, Send, MessageSquare,
-  ExternalLink, FileText, FileDown, Scale, Sliders, CheckCircle2, Sparkles, Filter
+  ExternalLink, FileText, FileDown, Scale, Sliders, CheckCircle2, Sparkles, Filter, AlertTriangle
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -18,12 +18,12 @@ import type {
 import RiskBadge from "@/components/RiskBadge";
 import RiskGauge from "@/components/RiskGauge";
 import FactorBreakdownCard from "@/components/FactorBreakdownCard";
+import DetectedEvidenceCard from "@/components/DetectedEvidenceCard";
 import ErrorBanner from "@/components/ErrorBanner";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
 import SimilarCases from "@/components/SimilarCases";
 import HowItWorks, { type WorkedExample } from "@/components/HowItWorks";
-import ExaminerDemoBanner, { type DemoScript } from "@/components/ExaminerDemoBanner";
 import { fadeUp } from "@/lib/motion";
 
 function riskFromScore(s?: number): RiskCategory {
@@ -322,25 +322,6 @@ export default function TenderDetail() {
   const raScore   = ra?.risk_score ?? tender.risk_score;
   const composite = (raScore ?? 0) * 100;
 
-  const TENDER_DETAIL_DEMO_SCRIPT: DemoScript = {
-    pageTitle: "Prescriptive Counterfactual Remediation & What-If Workbench",
-    patentClaim: "Patent Novelty Claim 2",
-    badge: "Counterfactual Optimization",
-    whatIsDone: `We evaluated Tender #${tenderId} (${tender.title}), computed exact counterfactual directives to achieve statutory compliance (<= 25), ran live parameter recalculation simulating +2 bidders and 14 days extension, and verified the SHA-256 sealed PDF dossier.`,
-    whyDone: "Standard fraud systems only sound a generic warning bell and leave procurement officers helpless. Officers don't know whether to cancel the tender, extend dates, or call more bidders.",
-    useAndImpact: "TenderGuard AI solves this by giving exact, actionable mathematical steps that legally remediate the tender. The officer can test different levers on the live What-If workbench and download an audit PDF dossier.",
-    examinerScript: "Respected examiners, existing anti-fraud tools provide purely descriptive alerts. In Patent Novelty Claim 2, we introduce Prescriptive Counterfactual Directives. The AI computes the minimal distance vector in feature space required to transition a tender from Critical risk into statutory compliance (<= 25). Notice the What-If Workbench: when we simulate adding 2 independent bidders and extending the notice period by 14 days, the composite score immediately falls from high to compliant. You can also download the cryptographically sealed Forensic PDF Dossier for judicial proceedings.",
-  };
-
-  const handleRunDemo = async () => {
-    setWhatIfBidders(2);
-    setWhatIfDays(14);
-    setWhatIfDisqualify(true);
-    await handleSimulateWhatIf();
-    const el = document.getElementById("counterfactual-workbench");
-    if (el) el.scrollIntoView({ behavior: "smooth" });
-  };
-
   return (
     <div className="space-y-6 relative">
       {/* Floating ambient gradients */}
@@ -406,13 +387,6 @@ export default function TenderDetail() {
           </div>
         </div>
       </div>
-
-      {/* 1-Click Examiner Demo Banner */}
-      <ExaminerDemoBanner
-        script={TENDER_DETAIL_DEMO_SCRIPT}
-        onRunDemo={handleRunDemo}
-        isRunning={recalculating}
-      />
 
       {error && <ErrorBanner message={error} />}
 
@@ -556,14 +530,43 @@ export default function TenderDetail() {
 
           {/* Risk assessment breakdown */}
           {explain ? (
-            <motion.div variants={fadeUp} initial="hidden" animate="visible" className="card-elevated backdrop-blur-md">
-              <h2 className="text-[11px] font-bold text-surface-400 dark:text-navy-400 uppercase tracking-widest mb-5">
-                Machine Learning Anomaly Attribution
-              </h2>
-              <FactorBreakdownCard explanation={explain} />
+            <motion.div variants={fadeUp} initial="hidden" animate="visible" className="card-elevated backdrop-blur-md space-y-5">
+              {(ra as any)?.data_completeness?.insufficient_data && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300">
+                  <strong>Insufficient Data Notice:</strong> Completeness {(ra as any).data_completeness.completeness_pct}% ({(ra as any).data_completeness.bid_count} bid(s)). Statistical predictions are withheld until at least 2 bids and core tender metadata are available.
+                </div>
+              )}
+
+              <div>
+                <h2 className="text-[11px] font-bold text-surface-400 dark:text-navy-400 uppercase tracking-widest mb-4">
+                  Machine Learning Anomaly Attribution
+                </h2>
+                <FactorBreakdownCard explanation={explain} />
+              </div>
+
+              {(ra?.explanation_json as any)?.shap_local?.available && (
+                <div className="pt-4 border-t border-surface-100 dark:border-navy-700/60 space-y-2">
+                  <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">
+                    Local TreeSHAP Log-Odds Contributions ({(ra?.explanation_json as any).shap_local.method})
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    {Object.entries((ra?.explanation_json as any).shap_local.contributions || {}).map(([feat, phi]) => {
+                      const val = Number(phi);
+                      return (
+                        <div key={feat} className="p-2 rounded-lg bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700">
+                          <p className="text-[10px] text-surface-500 truncate">{feat}</p>
+                          <p className={`font-mono font-bold ${val > 0 ? "text-red-500" : "text-emerald-500"}`}>
+                            {val > 0 ? "+" : ""}{val.toFixed(3)}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Methodology panels */}
-              <div className="mt-6 pt-5 border-t border-surface-100 dark:border-navy-700/60 space-y-2.5">
+              <div className="pt-4 border-t border-surface-100 dark:border-navy-700/60 space-y-2.5">
                 <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest mb-2">Auditing Methodology Details</p>
                 <HowItWorks example={PRICE_EXAMPLE} />
                 <HowItWorks example={WINNER_EXAMPLE} />
@@ -573,9 +576,14 @@ export default function TenderDetail() {
                 <HowItWorks example={COMPLEMENTARY_EXAMPLE} />
               </div>
 
+              <div className="p-3 rounded-xl bg-surface-50 dark:bg-navy-800/40 border border-surface-200 dark:border-navy-700 text-[11px] text-surface-500 dark:text-navy-400">
+                <strong>Known Limitations:</strong> Risk indicators are statistical triage signals to prioritize human audit review and do not constitute proof of misconduct or illegal activity.
+              </div>
+
               {ra && (
-                <p className="mt-4 text-[10px] text-surface-400 dark:text-navy-500 font-data">
+                <p className="text-[10px] text-surface-400 dark:text-navy-500 font-data">
                   Detector Model: {ra.model_version} &middot; Assessment Registry #{ra.id}
+                  {(ra as any)?.data_completeness && ` · Data Completeness: ${(ra as any).data_completeness.completeness_pct}%`}
                 </p>
               )}
             </motion.div>
@@ -594,7 +602,7 @@ export default function TenderDetail() {
             </div>
           )}
 
-          {/* Patent Novelty Claim 2: Prescriptive Counterfactual Directives */}
+          {/* Risk Analysis: Prescriptive Counterfactual Directives */}
           {cf && (
             <motion.div variants={fadeUp} initial="hidden" animate="visible" className="card-elevated backdrop-blur-md space-y-4">
               <div className="flex items-center justify-between gap-3 border-b border-surface-100 dark:border-navy-700/60 pb-3">
@@ -606,7 +614,7 @@ export default function TenderDetail() {
                     <h3 className="text-sm font-bold text-surface-900 dark:text-white flex items-center gap-2">
                       Prescriptive Counterfactual Remediation Directives
                       <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                        Patent Claim 2
+                        Analysis
                       </span>
                     </h3>
                     <p className="text-xs text-surface-500 dark:text-navy-400">
@@ -693,34 +701,59 @@ export default function TenderDetail() {
             </motion.div>
           )}
 
-          {/* Patent Novelty Claim 2: Interactive What-If Simulation Workbench */}
+          {/* Risk Analysis: Interactive What-If Simulation Workbench */}
           <motion.div id="counterfactual-workbench" variants={fadeUp} initial="hidden" animate="visible" className="card-elevated backdrop-blur-md space-y-4">
-            <div className="flex items-center justify-between gap-3 border-b border-surface-100 dark:border-navy-700/60 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
-                  <Sliders size={16} />
+            <div className="flex flex-col gap-3 border-b border-surface-100 dark:border-navy-700/60 pb-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
+                    <Sliders size={16} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-surface-900 dark:text-white flex items-center gap-2">
+                      Interactive &ldquo;What-If&rdquo; Auditor Workbench
+                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                        Live Simulation
+                      </span>
+                    </h3>
+                    <p className="text-xs text-surface-500 dark:text-navy-400">
+                      Test corrective interventions and observe real-time XGBoost model recalculation
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-surface-900 dark:text-white flex items-center gap-2">
-                    Interactive &ldquo;What-If&rdquo; Auditor Workbench
-                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                      Live Simulation
-                    </span>
-                  </h3>
-                  <p className="text-xs text-surface-500 dark:text-navy-400">
-                    Test corrective interventions live and observe recalculation of XGBoost anomaly attribution
-                  </p>
+                <div className="flex items-center gap-2">
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => {
+                      setWhatIfBidders(1);
+                      setWhatIfDays(14);
+                      setWhatIfDisqualify(true);
+                      setWhatIfRecalc(null);
+                    }}
+                    className="text-xs px-3 py-1.5 rounded-lg border border-surface-300 dark:border-navy-700 text-surface-600 dark:text-navy-400 hover:bg-surface-50 dark:hover:bg-navy-800 transition-colors"
+                  >
+                    Reset
+                  </motion.button>
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    onClick={handleSimulateWhatIf}
+                    disabled={recalculating}
+                    className="btn-primary text-xs px-3.5 py-2 flex items-center gap-1.5 rounded-xl shadow-glow-indigo"
+                  >
+                    <Sparkles size={13} className={recalculating ? "animate-spin" : ""} />
+                    {recalculating ? "Evaluating…" : "Run Simulation"}
+                  </motion.button>
                 </div>
               </div>
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                onClick={handleSimulateWhatIf}
-                disabled={recalculating}
-                className="btn-primary text-xs px-3.5 py-2 flex items-center gap-1.5 rounded-xl shadow-glow-indigo"
-              >
-                <Sparkles size={13} className={recalculating ? "animate-spin" : ""} />
-                {recalculating ? "Evaluating Simulation…" : "Simulate What-If Impact"}
-              </motion.button>
+              
+              {/* Real Model Badge */}
+              <div className="flex items-center gap-2 p-2 bg-purple-500/10 border border-purple-500/30 rounded-lg">
+                <Sparkles size={14} className="text-purple-500 flex-shrink-0" />
+                <p className="text-[11px] text-surface-700 dark:text-navy-300">
+                  <strong className="text-purple-600 dark:text-purple-400">Real XGBoost Pipeline:</strong> Simulations run through the actual trained model ({ra?.model_version || 'v3.0'}), not mock calculations. 
+                  Original tender evidence remains unchanged — only scenario parameters are adjusted for counterfactual analysis.
+                </p>
+              </div>
             </div>
 
             {/* Slider Controls */}
@@ -825,6 +858,40 @@ export default function TenderDetail() {
                     </p>
                   </div>
                 </div>
+
+                {/* Detector-Level Changes */}
+                {whatIfRecalc.simulated_sub_scores && (
+                  <div className="mt-4 pt-4 border-t border-indigo-200 dark:border-indigo-900/50">
+                    <p className="text-xs font-bold text-surface-700 dark:text-navy-300 mb-3 uppercase tracking-wide">
+                      Detector-Level Impact Analysis
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {Object.entries(whatIfRecalc.simulated_sub_scores).slice(0, 6).map(([key, simVal]) => {
+                        const originalVal = (ra?.explanation_json as any)?.sub_scores?.[key] || 0;
+                        const change = (originalVal as number) - (simVal as number);
+                        const changePercent = originalVal > 0 ? ((change / (originalVal as number)) * 100) : 0;
+                        
+                        return (
+                          <div key={key} className="p-2 rounded-lg bg-surface-50 dark:bg-navy-900/50 border border-surface-200 dark:border-navy-700">
+                            <p className="text-[10px] text-surface-500 dark:text-navy-400 capitalize truncate">
+                              {key.replace(/_/g, ' ')}
+                            </p>
+                            <div className="flex items-baseline gap-2 mt-1">
+                              <span className="text-xs font-bold font-data text-surface-800 dark:text-navy-200">
+                                {(simVal as number).toFixed(1)}
+                              </span>
+                              {change !== 0 && (
+                                <span className={`text-[10px] font-semibold ${change > 0 ? 'text-emerald-500' : 'text-amber-500'}`}>
+                                  {change > 0 ? '−' : '+'}{Math.abs(change).toFixed(1)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </motion.div>
             )}
           </motion.div>
@@ -841,6 +908,27 @@ export default function TenderDetail() {
             <div className="w-full flex justify-center">
               <RiskBadge level={risk} size="lg" />
             </div>
+          </motion.div>
+
+          {/* Detected Evidence — Evidence-based Fraud Detection Display */}
+          <motion.div variants={fadeUp} initial="hidden" animate="visible">
+            <div className="mb-4">
+              <h2 className="text-lg font-bold text-surface-900 dark:text-white flex items-center gap-2">
+                <span className="p-2 rounded-lg bg-indigo-500/10 text-indigo-500">
+                  <AlertTriangle size={18} />
+                </span>
+                Detected Evidence
+              </h2>
+              <p className="text-sm text-surface-500 dark:text-navy-400 mt-1">
+                Supporting records, calculations, and investigative signals for each detected anomaly
+              </p>
+            </div>
+            <DetectedEvidenceCard 
+              explain={explain} 
+              ra={ra} 
+              tenderId={tenderId}
+              onNavigateVendor={(vendorId) => navigate(`/vendors/${vendorId}`)}
+            />
           </motion.div>
 
           {/* Sub-scores */}
@@ -898,3 +986,4 @@ export default function TenderDetail() {
     </div>
   );
 }
+

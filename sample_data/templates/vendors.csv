@@ -1,0 +1,3 @@
+vendor_id,name,registration_number,address,incorporation_date,directors,contact_email
+VEN-TPL-001,Fictional Alpha Civil Corp,REG-FICT-001,101 Demo Park Rd,2012-04-10,Demo Director A,bids@alpha-fictional.example
+VEN-TPL-002,Fictional Beta Engineering Ltd,REG-FICT-002,202 Harbor Blvd,2015-08-22,Demo Director B,tenders@beta-fictional.example

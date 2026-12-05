@@ -46,7 +46,7 @@ export default function Vendors() {
     });
 
     return list.sort((a, b) => {
-      if (sortBy === "ties") return b.flagged_ties_count - a.flagged_ties_count;
+      if (sortBy === "ties") return (b.flagged_ties_count ?? 0) - (a.flagged_ties_count ?? 0);
       if (sortBy === "win_rate") return b.win_rate - a.win_rate;
       if (sortBy === "bids") return b.total_bids - a.total_bids;
       if (sortBy === "name") return a.name.localeCompare(b.name);

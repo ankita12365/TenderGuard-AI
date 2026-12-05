@@ -4,7 +4,8 @@ Bid-Rigging Simulation & Calibration Endpoints.
 from __future__ import annotations
 from typing import Any
 from pydantic import BaseModel, Field
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.core.security import TokenPayload, get_current_user
 from app.services import simulator as sim_svc
 
 router = APIRouter()
@@ -19,7 +20,10 @@ class SimulationRequest(BaseModel):
 
 
 @router.post("/run")
-def execute_bid_rigging_simulation(req: SimulationRequest) -> dict[str, Any]:
+def execute_bid_rigging_simulation(
+    req: SimulationRequest,
+    current_user: TokenPayload = Depends(get_current_user),
+) -> dict[str, Any]:
     """
     Executes a parametric bid-rigging simulation and returns detector performance curves.
     """

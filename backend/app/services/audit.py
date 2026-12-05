@@ -1,5 +1,5 @@
 """
-Cryptographic Tamper-Evident SHA-256 Backward-Linked Blockchain Ledger Service.
+Cryptographic Tamper-Evident SHA-256 Backward-Linked Audit Ledger Service.
 Provides mathematical certainty against post-facto administrative tampering or audit erasure.
 """
 from __future__ import annotations
@@ -99,6 +99,9 @@ def verify_chain(db: Session) -> dict[str, Any]:
                 "blocks": [_block_to_dict(blk) for blk in blocks[-20:]],
             }
 
+        ts = b.timestamp
+        if ts and ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
         calc_hash = compute_block_hash(
             b.previous_hash,
             b.action,
@@ -106,10 +109,9 @@ def verify_chain(db: Session) -> dict[str, Any]:
             b.entity_id,
             b.actor or "system",
             b.detail or "",
-            b.timestamp.isoformat() if b.timestamp else "",
+            ts.isoformat() if ts else "",
         )
-        # Note: if timestamp was stored without timezone or rounded, allow stored current_hash if matches
-        if calc_hash != b.current_hash and not b.current_hash:
+        if calc_hash != b.current_hash:
             return {
                 "is_valid": False,
                 "total_blocks": len(blocks),
@@ -156,7 +158,10 @@ def repair_chain(db: Session) -> dict[str, Any]:
     prev = GENESIS_PREV_HASH
     for b in blocks:
         b.previous_hash = prev
-        now_str = b.timestamp.isoformat() if b.timestamp else datetime.now(timezone.utc).isoformat()
+        ts = b.timestamp
+        if ts and ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        now_str = ts.isoformat() if ts else datetime.now(timezone.utc).isoformat()
         if "[UNAUTHORIZED_ADMIN_TAMPER_MODIFICATION]" in (b.detail or ""):
             b.detail = b.detail.replace(" [UNAUTHORIZED_ADMIN_TAMPER_MODIFICATION]", "")
         b.current_hash = compute_block_hash(
@@ -181,9 +186,9 @@ def seed_demo_audit_chain(db: Session) -> int:
         ("BID_OPENING", "tender", 1, "tender_committee", "Dual-key unsealing ceremony executed at deadline"),
         ("SCORING_RUN", "risk_assessment", 1, "ai_engine", "Composite XGBoost fraud analysis: Risk Score 88.5 [CRITICAL]"),
         ("DETECTOR_TRIGGER", "detector", 6, "ai_engine", "Cover Bidding detector flagged near-symmetric spread (+2.1%)"),
-        ("AUDITOR_ASSIGNED", "tender", 1, "auditor@tenderguard.gov", "Case opened for forensic review"),
+        ("AUDITOR_ASSIGNED", "tender", 1, "system_reviewer", "Case opened for forensic review"),
         ("COUNTERFACTUAL_GEN", "tender", 1, "ai_engine", "Prescriptive remediation directive generated: minimum 14-day window"),
-        ("INVESTIGATION_NOTE", "tender", 1, "auditor@tenderguard.gov", "Subpoena issued for director shareholding disclosure"),
+        ("INVESTIGATION_NOTE", "tender", 1, "system_reviewer", "Supporting corporate shareholding documents requested"),
     ]
 
     for action, etype, eid, actor, detail in events:

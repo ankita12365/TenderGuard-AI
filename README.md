@@ -1,8 +1,10 @@
 # TenderGuard AI
 
-**Government Tender Intelligence & Procurement Risk Detection Platform**
+**AI-Powered Procurement Fraud Detection & Risk Intelligence Platform**
 
-TenderGuard AI is a full-stack e-procurement intelligence and corruption-risk detection platform built with **FastAPI**, **PostgreSQL**, **XGBoost / scikit-learn / spaCy**, and **React + TypeScript**. It ingests tender documents (CSV, Excel, and PDF with OCR fallback), detects bid-rigging and collusion patterns, explains risk scores down to individual detector contributions, and records audit actions on a tamper-evident SHA-256 hash chain.
+TenderGuard AI is a fraud detection and risk intelligence platform for government procurement built with **FastAPI**, **PostgreSQL**, **XGBoost / scikit-learn / spaCy**, and **React + TypeScript**. It ingests tender documents (CSV, Excel, and PDF with OCR fallback), detects bid-rigging and collusion patterns, explains risk scores down to individual detector contributions, and records audit actions on a tamper-evident SHA-256 hash chain.
+
+**Focus**: This system concentrates on **AI fraud investigation** capabilities rather than attempting to be a complete e-procurement platform.
 
 ---
 
@@ -13,15 +15,15 @@ TenderGuard AI is a full-stack e-procurement intelligence and corruption-risk de
 - **Repeated Winner Detection**: Tracks historical win concentration per department over a configurable sliding window.
 - **Vendor Relationship Detection**: Identifies shared directors, addresses, bank accounts, and co-bidding history across competing bidders.
 - **Collusion Pattern Detectors**: Dedicated detectors for **Bid Rotation**, **Cover Bidding**, and **Complementary Bidding**.
-- **Calibrated Composite XGBoost Model**: Pre-trained `composite_xgb.joblib` classifier (`v2.0-calibrated-production`, trained on 31,021 labeled records) producing 0–100 composite scores bucketed into **Low**, **Medium**, **High**, and **Critical** risk tiers.
+- **Calibrated Leakage-Free XGBoost Model**: `v3.1-calibrated-leakage-free` trained on 31,021 time-aware records (`0.8253` ROC-AUC, `1.0000` precision, `0.0499` calibrated Brier score) with exact TreeSHAP local explanations.
 
 ### Explainability, Simulation & Network Intelligence
 - **Factor Breakdown & Plain-English Explanations**: Per-tender feature contributions and counterfactual risk analysis (`GET /api/v1/tenders/{id}/risk`).
 - **Collusion Network & Temporal Cartel Drift**: Graph analytics for uncovering vendor clusters and emerging bid-rigging cohorts (`/collusion`).
-- **Cross-Department Risk Contagion**: Propagation modeling across government departments (`/contagion`).
+- **Cross-Department Risk Contagion** *(Research Prototype)*: Experimental propagation modeling across government departments (`/contagion`) — not production validated.
 - **Bid-Rigging Simulator & Calibration Lab**: Synthetic scenario simulation and threshold calibration (`/simulator`, `/model-studio`).
 - **Cryptographic Audit Ledger**: Backward-linked SHA-256 hash chain for tamper-evident audit logging (`/integrity`).
-- **Multi-Role Governance Portals**: Separate workflows for Authority/Admin, Vendors, and Public/Whistleblower portals (`/portal/*`), plus Forensic PDF Audit Dossiers (`/reports`).
+- **Human-in-the-Loop Review Queue**: Priority triage and case management for auditor investigation (`/review-queue`).
 
 ### Document Ingestion & Quarantine Pipeline
 - **Structured & Unstructured Ingestion**: Supports CSV, `.xlsx` (`openpyxl`), text PDFs (`pdfplumber` / `PyMuPDF`), and scanned PDFs (`pytesseract`).
@@ -97,11 +99,15 @@ TenderGuard AI is a full-stack e-procurement intelligence and corruption-risk de
    docker compose up --build
    ```
 
-3. **Access the application**
-   - **Frontend UI**: http://localhost:3000
+3. **Run database migrations & access the application**
+   ```bash
+   docker compose exec backend alembic upgrade head
+   ```
+   - **Frontend UI**: http://localhost:3000 (Demo login: `user@tenderguard.gov` / `demo123`)
    - **Backend API**: http://localhost:8000
    - **Swagger / OpenAPI Docs**: http://localhost:8000/docs
    - **ReDoc**: http://localhost:8000/redoc
+   - **Demo Datasets**: Upload or download scenarios from `sample_data/demo/` in the **Data Import Centre** (see [`sample_data/README.md`](sample_data/README.md))
 
 For the production stack behind Nginx (port `80`):
 ```bash
@@ -133,10 +139,28 @@ npm run dev
 
 ## Running Tests
 
-From the `backend/` directory:
+### Backend (`pytest`)
 ```bash
-pytest
+cd backend
+pytest -v
 ```
+All **145** backend unit and integration tests pass cleanly.
+
+### Frontend (`vitest`, TypeScript & Vite build)
+```bash
+cd frontend
+npm test
+npx tsc --noEmit
+npm run build
+```
+
+---
+
+## Documentation
+
+- [Technical Documentation](docs/PROJECT_TECHNICAL_DOCUMENTATION.md) — Architecture, ER & Data Flow diagrams, ML methodology, experimental results, security, and demonstration guide.
+- [Implementation Plan](docs/IMPLEMENTATION_PLAN.md) & [Project Status](docs/PROJECT_STATUS.md).
+- [Sample Templates & Demo Datasets](sample_data/README.md).
 
 ---
 
@@ -164,14 +188,16 @@ All endpoints are mounted under `/api/v1` (see [`docs/TenderGuard_AI.postman_col
 - `/api/v1/auth` — Authentication & JWT login
 - `/api/v1/health` — Service & database health checks
 - `/api/v1/tenders` — Tender CRUD, filtering, and risk details
-- `/api/v1/ingest` — CSV, Excel, and PDF ingestion
+- `/api/v1/ingest` — CSV, Excel, and PDF ingestion with templates
 - `/api/v1/quarantine` — Quarantined record inspection & resolution
 - `/api/v1/score` — Composite & batch risk scoring
 - `/api/v1/analytics` — Dashboard & department risk analytics
 - `/api/v1/vendors` — Vendor profiles & relationship graphs
+- `/api/v1/review` — Human-in-the-loop review queue & case notes
 - `/api/v1/collusion` — Collusion network & temporal cartel drift
-- `/api/v1/propagation` — Cross-department risk contagion
+- `/api/v1/propagation` — Cross-department risk contagion (research)
 - `/api/v1/simulator` — Bid-rigging simulator & calibration
 - `/api/v1/audit` — Cryptographic SHA-256 audit ledger
 - `/api/v1/reports` — Forensic PDF audit dossier generation
-- `/api/v1/portal` — Multi-role government, vendor & public portals
+
+**Note**: Portal features (government procurement portal, vendor portal, public transparency portal) have been removed to focus on core fraud detection capabilities. E-signature and EMD payment system features are not implemented.

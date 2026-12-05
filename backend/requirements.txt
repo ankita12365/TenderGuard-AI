@@ -16,7 +16,8 @@ alembic==1.13.1
 pydantic==2.7.1
 pydantic-settings==2.2.1
 
-# ── ML (stubs — models not loaded until Phase 2) ─────────────────────────────
+# ── ML & Numerical ────────────────────────────────────────────────────────────
+numpy==1.26.4
 scikit-learn==1.4.2
 xgboost==2.0.3
 shap==0.45.0
@@ -50,5 +51,5 @@ httpx==0.27.0               # also used by FastAPI TestClient
 # ── Utilities ─────────────────────────────────────────────────────────────────
 python-dotenv==1.0.1
 kaggle>=1.6.0
-
-# (end-semester dependencies removed: networkx, reportlab, celery, redis)
+networkx==3.2.1             # graph analysis for collusion detection
+reportlab==4.0.4            # PDF report generation

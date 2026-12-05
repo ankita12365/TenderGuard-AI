@@ -45,6 +45,7 @@ services:
       - ./backend/ml:/app/ml
       - ./backend/alembic:/app/alembic
       - ./backend/tests:/app/tests
+      - ./sample_data:/app/sample_data:ro
       - ./government-procurement-via-gebiz.csv:/app/government-procurement-via-gebiz.csv:ro
     depends_on:
       db:

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ShieldCheck, ShieldAlert, Lock, CheckCircle2, AlertTriangle,
-  RefreshCw, Wrench, Bug, FileCode, History, ArrowRight, Sparkles
+  RefreshCw, Wrench, Bug, FileCode, History, ArrowRight
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -12,7 +12,7 @@ import {
 import type { AuditLedgerResponse, AuditBlock } from "@/types";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import ErrorBanner from "@/components/ErrorBanner";
-import ExaminerDemoBanner, { type DemoScript } from "@/components/ExaminerDemoBanner";
+
 
 export default function BlockchainLedger() {
   const [data, setData] = useState<AuditLedgerResponse | null>(null);
@@ -92,21 +92,6 @@ export default function BlockchainLedger() {
 
   const isIntact = data?.is_chain_intact ?? true;
 
-  const BLOCKCHAIN_DEMO_SCRIPT: DemoScript = {
-    pageTitle: "Tamper-Evident SHA-256 Cryptographic Audit Ledger",
-    patentClaim: "Patent Novelty Claim 5",
-    badge: "SHA-256 Hash Chain",
-    whatIsDone: "Every single action in TenderGuard (tender creation, scoring, bid opening, status changes) is hashed with SHA-256 and chained to the previous block's hash. We simulated an attack where a rogue admin altered a past record, and our cryptographic engine instantly flagged the broken seal.",
-    whyDone: "In regular SQL databases, a corrupt system administrator or database admin can silently edit bids or change timestamps after the fact, leaving zero evidence. Court cases get thrown out due to lack of proof.",
-    useAndImpact: "This provides mathematically unbreakable, court-admissible audit proof. Any tampering immediately invalidates all subsequent block hashes.",
-    examinerScript: "Respected examiners, Patent Novelty Claim 5 solves insider database fraud. Standard systems store audit logs as mutable SQL rows. In TenderGuard AI, every audit entry contains an SHA-256 digital hash of its payload combined with the preceding block's hash, forming an immutable hash chain. When we simulate database tampering, the hash verification immediately fails with cryptographic proof of corruption. Clicking 'Repair Ledger' re-seals the chain using the genesis root.",
-  };
-
-  const handleRunDemo = async () => {
-    await handleSimulateTamper();
-    await handleVerify();
-  };
-
   const filteredBlocks = (data?.blocks || []).filter(b => {
     if (eventScope === "ALL") return true;
     if (eventScope === "TENDERS") return b.entity_type?.toLowerCase().includes("tender") || b.action?.toLowerCase().includes("tender") || b.action?.toLowerCase().includes("score");
@@ -117,28 +102,19 @@ export default function BlockchainLedger() {
 
   return (
     <div className="space-y-6">
-      {/* 1-Click Examiner Demo Banner */}
-      <ExaminerDemoBanner
-        script={BLOCKCHAIN_DEMO_SCRIPT}
-        onRunDemo={handleRunDemo}
-      />
-
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-surface-200 dark:border-navy-800">
         <div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
-              Patent Novelty Claim 5
-            </span>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex items-center gap-1">
               <Lock size={12} /> SHA-256 Hash Chain
             </span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-white mt-1">
-            Tamper-Evident Cryptographic Ledger
+            Tamper-Evident Audit Ledger
           </h1>
           <p className="text-sm text-surface-500 dark:text-navy-400 mt-0.5">
-            Immutable backward-linked SHA-256 audit blockchain sealing algorithmic evaluations, auditor notes, and statutory actions.
+            Immutable backward-linked SHA-256 audit log sealing algorithmic evaluations, auditor notes, and statutory actions.
           </p>
         </div>
 

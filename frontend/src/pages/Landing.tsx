@@ -17,29 +17,16 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import toast from "react-hot-toast";
 
-// Demo accounts for instant 1-click access
-const DEMO_ACCOUNTS = [
-  {
-    role: "admin",
-    name: "System Administrator",
-    email: "admin@tenderguard.gov",
-    pass: "admin123",
-    badge: "Admin Access",
-    desc: "Full administrative rights, data ingestion, pipeline rescoring & quarantine management.",
-    color: "from-amber-500/20 to-orange-500/20 border-amber-500/40 text-amber-400",
-    btnColor: "bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-white shadow-amber-500/25",
-  },
-  {
-    role: "auditor",
-    name: "Senior Auditor",
-    email: "auditor@tenderguard.gov",
-    pass: "audit123",
-    badge: "Auditor Access",
-    desc: "Read-only audit investigation, vendor network graphs, risk breakdown & forensic reports.",
-    color: "from-indigo-500/20 to-violet-500/20 border-indigo-500/40 text-indigo-400",
-    btnColor: "bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-indigo-500/25",
-  },
-];
+// Demo account for instant access
+const DEMO_ACCOUNT = {
+  name: "TenderGuard User",
+  email: "user@tenderguard.gov",
+  pass: "demo123",
+  badge: "Full Access",
+  desc: "Complete access to all TenderGuard AI features including data ingestion, investigation, and reporting.",
+  color: "from-indigo-500/20 to-violet-500/20 border-indigo-500/40 text-indigo-400",
+  btnColor: "bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-indigo-500/25",
+};
 
 // 6 Core Detectors
 const DETECTORS = [
@@ -170,8 +157,8 @@ export default function Landing() {
 
   const preset = SANDBOX_PRESETS[activePreset];
 
-  const handleDemoLogin = async (acc: typeof DEMO_ACCOUNTS[0]) => {
-    setLoggingInRole(acc.role);
+  const handleDemoLogin = async (acc: typeof DEMO_ACCOUNT) => {
+    setLoggingInRole("demo");
     try {
       await login(acc.email, acc.pass);
       toast.success(`Signed in as ${acc.name}`);
@@ -638,46 +625,43 @@ export default function Landing() {
                 One-Click Demo Launch
               </h2>
               <p className="mt-2 text-sm text-slate-400">
-                Select a role below to automatically authenticate and immediately enter the full interactive intelligence dashboard.
+                Click below to automatically authenticate and immediately enter the full interactive intelligence dashboard.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <div
-                  key={acc.role}
-                  className={`p-6 rounded-2xl bg-slate-950/80 border ${acc.color} transition-all flex flex-col justify-between hover:scale-[1.01]`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-white/5 border border-white/10">
-                        {acc.badge}
-                      </span>
-                      <span className="text-xs font-mono text-slate-400">{acc.email}</span>
-                    </div>
-                    <h3 className="text-xl font-bold text-white mb-2">{acc.name}</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed mb-6">{acc.desc}</p>
+            <div className="max-w-2xl mx-auto">
+              <div
+                className={`p-6 rounded-2xl bg-slate-950/80 border ${DEMO_ACCOUNT.color} transition-all flex flex-col justify-between hover:scale-[1.01]`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-white/5 border border-white/10">
+                      {DEMO_ACCOUNT.badge}
+                    </span>
+                    <span className="text-xs font-mono text-slate-400">{DEMO_ACCOUNT.email}</span>
                   </div>
-
-                  <button
-                    onClick={() => handleDemoLogin(acc)}
-                    disabled={loggingInRole !== null}
-                    className={`w-full py-3 px-4 rounded-xl font-bold text-sm transition-all shadow-lg flex items-center justify-center gap-2 ${acc.btnColor}`}
-                  >
-                    {loggingInRole === acc.role ? (
-                      <>
-                        <span className="inline-block w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                        <span>Launching...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Enter as {acc.name.split(" ")[0]}</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
+                  <h3 className="text-xl font-bold text-white mb-2">{DEMO_ACCOUNT.name}</h3>
+                  <p className="text-xs text-slate-400 leading-relaxed mb-6">{DEMO_ACCOUNT.desc}</p>
                 </div>
-              ))}
+
+                <button
+                  onClick={() => handleDemoLogin(DEMO_ACCOUNT)}
+                  disabled={loggingInRole !== null}
+                  className={`w-full py-3 px-4 rounded-xl font-bold text-sm transition-all shadow-lg flex items-center justify-center gap-2 ${DEMO_ACCOUNT.btnColor}`}
+                >
+                  {loggingInRole !== null ? (
+                    <>
+                      <span className="inline-block w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      <span>Launching...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Launch Demo</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             <div className="mt-8 text-center">
@@ -698,12 +682,12 @@ export default function Landing() {
               <ShieldAlert className="w-3 h-3" />
             </div>
             <span className="font-bold text-slate-300">TenderGuard AI</span>
-            <span>· Mid-Semester Prototype · Government Procurement Oversight</span>
+            <span>· Government Procurement Risk Intelligence</span>
           </div>
 
           <div className="flex items-center gap-6">
             <Link to="/about" className="hover:text-slate-300 transition-colors">Documentation</Link>
-            <Link to="/health" className="hover:text-slate-300 transition-colors">System Health</Link>
+            <Link to="/settings" className="hover:text-slate-300 transition-colors">System Settings</Link>
             <Link to="/login" className="hover:text-slate-300 transition-colors">Sign In</Link>
           </div>
         </footer>

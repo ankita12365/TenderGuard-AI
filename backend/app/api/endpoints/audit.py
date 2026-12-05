@@ -1,64 +1,83 @@
 """
-Audit & Cryptographic Blockchain Integrity Endpoints.
+Audit & Cryptographic Audit Ledger Integrity Endpoints.
+All ledger operations require authentication; tamper simulation and repair require admin.
 """
 from __future__ import annotations
-from typing import Any, Optional
-from fastapi import APIRouter, Depends, Query, Body
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
+
 from app.core.database import get_db
-from app.services import audit as audit_svc
+from app.core.security import TokenPayload, get_current_user, require_admin
+from app.services.audit import (
+    record_event,
+    repair_chain,
+    seed_demo_audit_chain,
+    simulate_tamper,
+    verify_chain,
+)
 
 router = APIRouter()
+
+
+class TamperRequest(BaseModel):
+    block_id: Optional[int] = None
 
 
 @router.get("/ledger")
 def get_audit_ledger(
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    """Returns recent verified blocks on the tamper-evident ledger."""
-    # Seed initial demo chain if empty
-    audit_svc.seed_demo_audit_chain(db)
-    verification = audit_svc.verify_chain(db)
-    return {
-        "status": "ok",
-        "is_chain_intact": verification["is_valid"],
-        "total_blocks": verification["total_blocks"],
-        "head_hash": verification["head_hash"],
-        "genesis_hash": verification["genesis_hash"],
-        "last_verified_at": verification["last_verified_at"],
-        "corrupted_block_id": verification["corrupted_block_id"],
-        "corruption_reason": verification["corruption_reason"],
-        "blocks": verification["blocks"][-limit:],
-    }
+    current_user: TokenPayload = Depends(get_current_user),
+):
+    """Fetch the cryptographic audit ledger and verify chain integrity."""
+    seed_demo_audit_chain(db)
+    res = verify_chain(db)
+    res["blocks"] = res["blocks"][-limit:]
+    res["blocks"].reverse()
+    return res
 
 
 @router.post("/verify")
-def verify_ledger_integrity(db: Session = Depends(get_db)) -> dict[str, Any]:
-    """
-    Executes sequential SHA-256 cryptographic proof verification over all ledger blocks.
-    """
-    audit_svc.seed_demo_audit_chain(db)
-    result = audit_svc.verify_chain(db)
-    return result
+def trigger_ledger_verification(
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
+    """Perform cryptographic SHA-256 verification across the audit chain."""
+    seed_demo_audit_chain(db)
+    return verify_chain(db)
 
 
 @router.post("/simulate-tamper")
-def simulate_ledger_tampering(
-    block_id: Optional[int] = Body(None, embed=True),
+def trigger_tamper_simulation(
+    req: TamperRequest,
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    """
-    Demonstrates tamper detection by corrupting a historical block record.
-    """
-    audit_svc.seed_demo_audit_chain(db)
-    target_id = block_id or 1
-    return audit_svc.simulate_tamper(target_id, db)
+    current_user: TokenPayload = Depends(require_admin),
+):
+    """Simulate a database tampering event to test SHA-256 verification."""
+    seed_demo_audit_chain(db)
+    target_id = req.block_id or 4
+    res = simulate_tamper(target_id, db)
+    res["triggered_by"] = current_user.sub
+    return res
 
 
 @router.post("/repair")
-def repair_ledger_chain(db: Session = Depends(get_db)) -> dict[str, Any]:
-    """
-    Heals and re-seals cryptographic hashes from the genesis block forward.
-    """
-    return audit_svc.repair_chain(db)
+def trigger_chain_repair(
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(require_admin),
+):
+    """Repair tampered blocks and re-seal the SHA-256 hash chain."""
+    res = repair_chain(db)
+    record_event(
+        action="CHAIN_REPAIRED",
+        entity_type="audit_ledger",
+        entity_id=0,
+        actor=current_user.sub,
+        detail=f"Audit chain verified and repaired ({res.get('repaired_blocks', 0)} blocks).",
+        db=db,
+    )
+    return res

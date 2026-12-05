@@ -1,11 +1,27 @@
 /**
  * TenderGuard AI — App Shell
  *
- * ACTIVE ROUTES:
- *   /              Dashboard
- *   /tenders       Tender List
- *   /tenders/:id   Tender Detail
- *   /vendors/:id   Vendor Profile
+ * NAVIGATION STRUCTURE:
+ * 
+ * OVERVIEW
+ *   /dashboard         Dashboard
+ *   /tenders           Tender Intelligence
+ *   /vendors           Vendor Intelligence
+ * 
+ * INVESTIGATION
+ *   /collusion         Collusion Network
+ *   /review-queue      Investigation Queue
+ *   /reports           Forensic Reports
+ * 
+ * DATA & AI
+ *   /upload            Data Import Centre (admin)
+ *   /model-studio      Model Studio
+ *   /simulator         Simulation Laboratory
+ * 
+ * ADMINISTRATION
+ *   /integrity         Audit & Integrity
+ *   /settings          Settings (admin)
+ *   /about             About & Docs
  */
 import {
   BrowserRouter, Routes, Route, Navigate,
@@ -31,20 +47,14 @@ const Vendors      = lazy(() => import("@/pages/Vendors"));
 const VendorProfile= lazy(() => import("@/pages/VendorProfile"));
 const ReviewQueue  = lazy(() => import("@/pages/ReviewQueue"));
 
-// Patent Novelty Claims
 const CollusionNetwork      = lazy(() => import("@/pages/CollusionNetwork"));
-const DepartmentContagion   = lazy(() => import("@/pages/DepartmentContagion"));
 const BidRiggingSimulator   = lazy(() => import("@/pages/BidRiggingSimulator"));
 const BlockchainLedger      = lazy(() => import("@/pages/BlockchainLedger"));
 const ModelStudio           = lazy(() => import("@/pages/ModelStudio"));
 
-// Governance Portals
-const GovernmentPortal      = lazy(() => import("@/pages/GovernmentPortal"));
-const VendorPortal          = lazy(() => import("@/pages/VendorPortal"));
-const PublicPortal          = lazy(() => import("@/pages/PublicPortal"));
-
 const Upload       = lazy(() => import("@/pages/Upload"));
-const Health       = lazy(() => import("@/pages/Health"));
+const Settings     = lazy(() => import("@/pages/Settings"));
+const Reports      = lazy(() => import("@/pages/Reports"));
 const About        = lazy(() => import("@/pages/About"));
 
 const ROUTE_DEPTH: Record<string, number> = {
@@ -53,13 +63,12 @@ const ROUTE_DEPTH: Record<string, number> = {
   "/vendors":      1,
   "/review-queue": 1,
   "/collusion":    1,
-  "/contagion":    1,
   "/simulator":    1,
   "/integrity":    1,
   "/model-studio": 1,
-  "/portal":       1,
   "/upload":       1,
-  "/health":       1,
+  "/settings":     1,
+  "/reports":      1,
   "/about":        1,
 };
 
@@ -174,7 +183,6 @@ function AppShell() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-surface-50 dark:bg-navy-950 relative">
-      <CursorGlow />
       <Sidebar
         collapsed={collapsed}
         onToggle={() => setCollapsed(c => !c)}
@@ -194,21 +202,14 @@ function AppShell() {
                   <Route path="/vendors/:id"  element={<ProtectedRoute><VendorProfile /></ProtectedRoute>} />
                   <Route path="/review-queue" element={<ProtectedRoute><ReviewQueue /></ProtectedRoute>} />
 
-                  {/* Patent Novelty Claims */}
                   <Route path="/collusion"    element={<ProtectedRoute><CollusionNetwork /></ProtectedRoute>} />
-                  <Route path="/contagion"    element={<ProtectedRoute><DepartmentContagion /></ProtectedRoute>} />
                   <Route path="/simulator"    element={<ProtectedRoute><BidRiggingSimulator /></ProtectedRoute>} />
                   <Route path="/integrity"    element={<ProtectedRoute><BlockchainLedger /></ProtectedRoute>} />
                   <Route path="/model-studio" element={<ProtectedRoute><ModelStudio /></ProtectedRoute>} />
 
-                  {/* Multi-Role Governance Portals */}
-                  <Route path="/portal/authority"     element={<ProtectedRoute requireAdmin><GovernmentPortal /></ProtectedRoute>} />
-                  <Route path="/portal/vendor"        element={<ProtectedRoute><VendorPortal /></ProtectedRoute>} />
-                  <Route path="/portal/whistleblower" element={<PublicPortal />} />
-                  <Route path="/portal/public"        element={<PublicPortal />} />
-
                   <Route path="/upload"     element={<ProtectedRoute requireAdmin><Upload /></ProtectedRoute>} />
-                  <Route path="/health"     element={<ProtectedRoute><Health /></ProtectedRoute>} />
+                  <Route path="/settings"   element={<ProtectedRoute requireAdmin><Settings /></ProtectedRoute>} />
+                  <Route path="/reports"    element={<ProtectedRoute><Reports /></ProtectedRoute>} />
                   <Route path="/about"      element={<ProtectedRoute><About /></ProtectedRoute>} />
                   <Route path="*"           element={<Navigate to="/dashboard" replace />} />
                 </Routes>
@@ -222,12 +223,9 @@ function AppShell() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.5, duration: 0.3 }}
           className="px-6 py-2.5 border-t border-surface-200 dark:border-navy-800
-                     text-[11px] text-surface-400 dark:text-navy-600 flex-shrink-0 flex items-center justify-between"
+                     text-[11px] text-surface-400 dark:text-navy-600 flex-shrink-0"
         >
-          <span>TenderGuard AI · Government Tender Intelligence System · Mid-Semester Prototype</span>
-          <Link to="/health" className="hover:text-indigo-500 dark:hover:text-indigo-400 font-medium transition-colors">
-            System &amp; Database Health →
-          </Link>
+          <span>TenderGuard AI · Government Tender Intelligence System</span>
         </motion.footer>
       </div>
 
@@ -277,3 +275,4 @@ export default function App() {
     </BrowserRouter>
   );
 }
+

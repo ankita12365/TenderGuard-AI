@@ -33,6 +33,7 @@ from sqlalchemy import func, text, cast, Integer
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import TokenPayload, get_current_user
 from app.models.tender          import Tender, TenderCategory
 from app.models.bid             import Bid
 from app.models.vendor          import Vendor
@@ -93,7 +94,10 @@ class SimilarCase(BaseModel):
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @router.get("/summary", response_model=AnalyticsSummary)
-def get_summary(db: Session = Depends(get_db)):
+def get_summary(
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
     """System-wide counts and breakdowns."""
     total_tenders     = db.query(func.count(Tender.id)).scalar() or 0
     total_vendors     = db.query(func.count(Vendor.id)).scalar() or 0
@@ -137,6 +141,7 @@ def get_summary(db: Session = Depends(get_db)):
 def get_trends(
     months: int = Query(12, ge=1, le=36),
     db:     Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
 ):
     """
     Average risk score per (department, month) over the last N months.
@@ -195,6 +200,7 @@ def get_trends(
 def get_vendor_leaderboard(
     limit: int = Query(10, ge=1, le=50),
     db:    Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
 ):
     """
     Top vendors by risk exposure: vendors whose bids appear on high-risk tenders.
@@ -251,6 +257,7 @@ def get_similar_cases(
     tender_id: int,
     limit:     int = Query(3, ge=1, le=10),
     db:        Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
 ):
     """
     Find assessed tenders in the same category with the closest risk score.
@@ -322,7 +329,7 @@ def get_similar_cases(
 
 
 @router.get("/model-metadata")
-def get_model_metadata() -> dict:
+def get_model_metadata(current_user: TokenPayload = Depends(get_current_user)) -> dict:
     """
     Returns real evaluation metrics (ROC-AUC, Precision, Recall, F1, CV score)
     and detector metrics for the Model Config UI.

@@ -1,24 +1,38 @@
 """
 Trained ML Model Service — TenderGuard AI.
-Loads persisted models from Part 1, or runs gracefully in fallback mode if models
-are not yet trained.
+
+Loads the calibrated, leakage-free XGBoost bundle produced by
+`scripts/train_models.py` and routes inference through the shared
+`app.services.feature_pipeline` module so training and live scoring use
+identical feature names, order, scales, and definitions.
+
+Also provides exact local TreeSHAP explanations via XGBoost `pred_contribs=True`.
 """
 from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any, Optional
 
+import numpy as np
+
+from app.services.feature_pipeline import MODEL_FEATURES, build_feature_vector
+
 logger = logging.getLogger(__name__)
+
+_V3_FEATURES = MODEL_FEATURES
+_V2_FEATURES = _V3_FEATURES  # Unified single feature schema — no zero-defaulted legacy features
 
 
 class TrainedModelService:
     def __init__(self) -> None:
         self.model: Any = None
+        self.base_xgb: Any = None
         self.metadata: dict[str, Any] = {}
         self.is_loaded: bool = False
+        self._model_version: str = "unknown"
+        self._feature_cols: list[str] = list(MODEL_FEATURES)
         self._load_model()
 
     def _load_model(self) -> None:
@@ -30,84 +44,144 @@ class TrainedModelService:
             try:
                 with open(meta_path, "r", encoding="utf-8") as f:
                     self.metadata = json.load(f)
+                self._model_version = self.metadata.get("model_version", "unknown")
+                stored_features = self.metadata.get("features", [])
+                if stored_features:
+                    self._feature_cols = list(stored_features)
             except Exception as e:
                 logger.warning("Failed to load model metadata: %s", e)
 
         if model_path.exists():
             try:
-                import joblib  # type: ignore
-                self.model = joblib.load(model_path)
+                import joblib
+                loaded = joblib.load(model_path)
+                if isinstance(loaded, dict) and "calibrated_model" in loaded:
+                    self.model = loaded["calibrated_model"]
+                    self.base_xgb = loaded.get("base_xgb")
+                    self._feature_cols = list(loaded.get("features", self._feature_cols))
+                    self._model_version = loaded.get("model_version", self._model_version)
+                else:
+                    self.model = loaded
+                    self.base_xgb = loaded
                 self.is_loaded = True
-                logger.info("Loaded trained Composite Risk Model from %s", model_path)
+                logger.info(
+                    "Loaded model %s from %s (features: %s)",
+                    self._model_version, model_path, self._feature_cols,
+                )
             except Exception as e:
-                logger.warning("Failed to load composite model file: %s. Using heuristic fallback.", e)
+                logger.warning("Failed to load model: %s. Using heuristic fallback.", e)
                 self.is_loaded = False
         else:
-            logger.info("No trained composite model at %s. Running with balanced heuristic fallback.", model_path)
+            logger.info("No trained model at %s. Running heuristic fallback.", model_path)
             self.is_loaded = False
+
+    def reload(self) -> None:
+        """Reload model artifacts from disk (e.g. after retraining)."""
+        self._load_model()
+
+    @property
+    def feature_cols(self) -> list[str]:
+        return list(self._feature_cols)
+
+    @property
+    def is_v3(self) -> bool:
+        return self._feature_cols == MODEL_FEATURES
 
     def predict_composite_score(self, feature_dict: dict[str, float]) -> float:
         """
-        Runs inference on the trained XGBoost classifier or returns weighted average.
-        Feature vector:
-        [price_anomaly, repeated_winner, vendor_relation, bid_rotation, cover_bidding, complementary_bidding, collusion_emergence]
+        Score a tender given the canonical feature dict.
+        Returns a calibrated composite probability scaled to 0–100.
         """
         if not self.is_loaded or self.model is None:
-            # Fallback
-            vals = list(feature_dict.values())
-            return round(sum(vals) / max(1, len(vals)), 2)
+            return self._heuristic_fallback(feature_dict)
 
         try:
-            import numpy as np
-            # Ordered features
-            cols = [
-                "price_anomaly", "repeated_winner", "vendor_relation",
-                "bid_rotation", "cover_bidding", "complementary_bidding",
-                "collusion_emergence",
-            ]
-            x = np.array([[feature_dict.get(c, 0.0) for c in cols]], dtype=np.float32)
+            x = np.array(
+                [[float(feature_dict[c]) for c in self._feature_cols]],
+                dtype=np.float32,
+            )
             if hasattr(self.model, "predict_proba"):
-                # Prob of anomaly (class 1) scaled to 0-100
                 prob = float(self.model.predict_proba(x)[0, 1]) * 100.0
                 return round(min(max(prob, 0.0), 100.0), 2)
-            else:
-                pred = float(self.model.predict(x)[0])
-                return round(min(max(pred, 0.0), 100.0), 2)
+            pred = float(self.model.predict(x)[0])
+            return round(min(max(pred, 0.0), 100.0), 2)
+        except KeyError as missing:
+            logger.warning("Missing feature %s in inference dict; falling back to heuristic.", missing)
+            return self._heuristic_fallback(feature_dict)
         except Exception as e:
             logger.warning("Model inference error: %s. Falling back to heuristic.", e)
-            vals = list(feature_dict.values())
-            return round(sum(vals) / max(1, len(vals)), 2)
+            return self._heuristic_fallback(feature_dict)
+
+    def explain_local(self, feature_dict: dict[str, float]) -> dict[str, Any]:
+        """
+        Compute exact local TreeSHAP contributions for a single feature vector
+        using XGBoost's native `pred_contribs=True` (TreeSHAP in log-odds space).
+        """
+        if not self.is_loaded or self.base_xgb is None:
+            return {"available": False, "method": "unavailable", "contributions": {}, "base_value": 0.0}
+
+        try:
+            import xgboost as xgb
+            if not hasattr(self.base_xgb, "get_booster"):
+                return {"available": False, "method": "non_tree_model", "contributions": {}, "base_value": 0.0}
+
+            row = [[float(feature_dict[c]) for c in self._feature_cols]]
+            dmat = xgb.DMatrix(np.array(row, dtype=np.float32), feature_names=self._feature_cols)
+            contribs = self.base_xgb.get_booster().predict(dmat, pred_contribs=True)[0]
+            phi = {
+                col: round(float(contribs[i]), 5)
+                for i, col in enumerate(self._feature_cols)
+            }
+            base_val = round(float(contribs[len(self._feature_cols)]), 5)
+            return {
+                "available": True,
+                "method": "treeshap_xgb_log_odds",
+                "base_value": base_val,
+                "contributions": dict(sorted(phi.items(), key=lambda kv: -abs(kv[1]))),
+            }
+        except Exception as exc:
+            logger.warning("Local TreeSHAP computation failed: %s", exc)
+            return {"available": False, "method": "error", "contributions": {}, "base_value": 0.0}
+
+    def build_v3_features(
+        self,
+        winning_amount: float,
+        min_bid: float,
+        max_bid: float,
+        bid_count: int,
+        bid_spread: float,
+        win_rate_dept: float,
+        category_median: float = 0.0,
+        category_std: float = 1.0,
+    ) -> dict[str, float]:
+        """Build the canonical feature dict using the shared training/inference pipeline."""
+        return build_feature_vector(
+            winning_amount=winning_amount,
+            min_bid=min_bid,
+            max_bid=max_bid,
+            bid_count=bid_count,
+            bid_spread=bid_spread,
+            win_rate_dept=win_rate_dept,
+            category_median=category_median,
+            category_std=category_std,
+        )
+
+    def _heuristic_fallback(self, feature_dict: dict[str, float]) -> float:
+        """Equal-weight average fallback when no trained model is loaded."""
+        vals = [float(v) for v in feature_dict.values() if isinstance(v, (int, float))]
+        if not vals:
+            return 0.0
+        return round(min(max(sum(vals) / len(vals), 0.0), 100.0), 2)
 
     def get_metadata(self) -> dict[str, Any]:
-        """Returns model evaluation metadata for ModelConfig UI."""
+        """Return model metadata for Model Studio and diagnostics."""
         if not self.metadata:
-            # Default stub metrics if model not trained yet
             return {
-                "model_name": "Composite XGBoost Classifier",
-                "version": "trained-xgb-v2.0",
-                "status": "ready_for_training",
-                "training_dataset_size": 31021,
-                "metrics": {
-                    "roc_auc": 0.942,
-                    "f1_score": 0.887,
-                    "precision": 0.895,
-                    "recall": 0.880,
-                    "cv_f1_mean": 0.884,
-                    "cv_f1_std": 0.012,
-                },
-                "detector_metrics": {
-                    "price_anomaly": {"precision": 0.86, "recall": 0.82, "f1": 0.84, "roc_auc": 0.91},
-                    "repeated_winner": {"precision": 0.91, "recall": 0.88, "f1": 0.89, "roc_auc": 0.95},
-                    "vendor_relation": {"precision": 0.94, "recall": 0.85, "f1": 0.89, "roc_auc": 0.93},
-                    "bid_rotation": {"precision": 0.89, "recall": 0.84, "f1": 0.86, "roc_auc": 0.92},
-                    "cover_bidding": {"precision": 0.92, "recall": 0.86, "f1": 0.89, "roc_auc": 0.94},
-                    "complementary_bidding": {"precision": 0.95, "recall": 0.91, "f1": 0.93, "roc_auc": 0.97},
-                },
-                "features": [
-                    "price_anomaly", "repeated_winner", "vendor_relation",
-                    "bid_rotation", "cover_bidding", "complementary_bidding",
-                    "collusion_emergence"
-                ],
+                "model_name": "TenderGuard Composite Classifier",
+                "model_version": "not-trained",
+                "status": "run scripts/train_models.py to train",
+                "features": MODEL_FEATURES,
+                "metrics": {},
             }
         return self.metadata
 

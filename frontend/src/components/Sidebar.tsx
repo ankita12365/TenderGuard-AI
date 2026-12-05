@@ -6,15 +6,12 @@ import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, FileText, Users, Upload,
-  ShieldAlert, ChevronRight,
-  Moon, Sun, LogOut, Search, Info,
-  Share2, Network, Sliders, Database, Cpu,
-  CheckSquare, Building2, Lock, Radio, Activity, Sparkles,
+  ChevronRight, Moon, Sun, LogOut, Search, Info,
+  Network, Sliders, Database, Cpu, CheckSquare, Activity, ShieldAlert,
 } from "lucide-react";
 import clsx from "clsx";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import ExaminerHubModal from "@/components/ExaminerHubModal";
 
 interface NavItem {
   to: string;
@@ -32,61 +29,38 @@ interface NavSection {
 
 const NAV_SECTIONS: NavSection[] = [
   {
-    title: "Core Auditing",
+    title: "Overview",
     items: [
-      { to: "/dashboard",    label: "Dashboard",       icon: <LayoutDashboard size={16} /> },
-      { to: "/tenders",      label: "Tenders",         icon: <FileText        size={16} /> },
-      { to: "/vendors",      label: "Vendors",         icon: <Users           size={16} /> },
-      { to: "/review-queue", label: "Triage Queue",    icon: <CheckSquare     size={16} />, badge: "AI", badgeColor: "bg-blue-500/20 text-blue-300 border-blue-500/30" },
+      { to: "/dashboard",    label: "Dashboard",           icon: <LayoutDashboard size={16} /> },
+      { to: "/tenders",      label: "Tender Intelligence", icon: <FileText        size={16} /> },
+      { to: "/vendors",      label: "Vendor Intelligence", icon: <Users           size={16} /> },
     ],
   },
   {
-    title: "Cartel Intelligence",
+    title: "Investigation",
     items: [
-      { to: "/collusion",    label: "Collusion Graph", icon: <Share2          size={16} />, badge: "Claim 1", badgeColor: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30" },
-      { to: "/contagion",    label: "Risk Contagion",  icon: <Network         size={16} />, badge: "Claim 3", badgeColor: "bg-amber-500/20 text-amber-300 border-amber-500/30" },
-      { to: "/simulator",    label: "Attack Simulator",icon: <Sliders         size={16} />, badge: "Claim 4", badgeColor: "bg-rose-500/20 text-rose-300 border-rose-500/30" },
+      { to: "/collusion",    label: "Collusion Network",   icon: <Network         size={16} /> },
+      { to: "/review-queue", label: "Investigation Queue", icon: <CheckSquare     size={16} /> },
+      { to: "/reports",      label: "Forensic Reports",    icon: <FileText        size={16} /> },
     ],
   },
   {
-    title: "Assurance & AI",
+    title: "Data & AI",
     items: [
-      { to: "/integrity",    label: "Audit Ledger",    icon: <Database        size={16} />, badge: "Claim 5", badgeColor: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30" },
-      { to: "/model-studio", label: "Model Studio",    icon: <Cpu             size={16} /> },
-      { to: "/upload",       label: "Data Ingest",     icon: <Upload          size={16} />, adminOnly: true },
+      { to: "/upload",       label: "Data Import Centre",  icon: <Upload          size={16} />, adminOnly: true },
+      { to: "/model-studio", label: "Model Studio",        icon: <Cpu             size={16} /> },
+      { to: "/simulator",    label: "Simulation Laboratory", icon: <Sliders       size={16} /> },
     ],
   },
   {
-    title: "Governance Portals",
+    title: "Administration",
     items: [
-      { to: "/portal/authority",     label: "Authority Desk", icon: <Building2 size={16} />, adminOnly: true },
-      { to: "/portal/vendor",        label: "Vendor Vault",   icon: <Lock      size={16} /> },
-      { to: "/portal/whistleblower", label: "Whistleblower",  icon: <Radio     size={16} /> },
-    ],
-  },
-  {
-    title: "System",
-    items: [
-      { to: "/about",  label: "About & Docs",   icon: <Info     size={16} /> },
-      { to: "/health", label: "System Health",  icon: <Activity size={16} /> },
+      { to: "/integrity",    label: "Audit & Integrity",   icon: <Database        size={16} /> },
+      { to: "/settings",     label: "Settings",            icon: <Activity        size={16} />, adminOnly: true },
+      { to: "/about",        label: "About & Docs",        icon: <Info            size={16} /> },
     ],
   },
 ];
-
-const ROLE_CHIP = {
-  admin:   "bg-amber-500/20 text-amber-300 border border-amber-500/30",
-  auditor: "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30",
-};
-
-const ROLE_AVATAR = {
-  admin:   "bg-amber-500",
-  auditor: "bg-indigo-500",
-};
-
-const ROLE_ACCENT = {
-  admin:   "text-amber-400",
-  auditor: "text-indigo-400",
-};
 
 interface Props { collapsed: boolean; onToggle: () => void; onSearch: () => void; }
 
@@ -96,9 +70,6 @@ export default function Sidebar({ collapsed, onToggle, onSearch }: Props) {
   const navigate   = useNavigate();
   const location   = useLocation();
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
-  const [hubOpen, setHubOpen] = useState(false);
-
-  const role = isAdmin ? "admin" : "auditor";
 
   const handleLogout = () => { logout(); navigate("/login", { replace: true }); };
 
@@ -118,10 +89,7 @@ export default function Sidebar({ collapsed, onToggle, onSearch }: Props) {
         )}
       >
         <motion.div
-          className={clsx(
-            "w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 shadow-md",
-            isAdmin ? "bg-gradient-to-tr from-amber-600 to-amber-500" : "bg-gradient-to-tr from-indigo-600 to-indigo-500",
-          )}
+          className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 shadow-md bg-gradient-to-tr from-indigo-600 to-indigo-500"
           whileHover={{ rotate: [0, -10, 10, 0], scale: 1.1 }}
           transition={{ duration: 0.4 }}
         >
@@ -140,48 +108,16 @@ export default function Sidebar({ collapsed, onToggle, onSearch }: Props) {
               <p className="text-sm font-extrabold text-white tracking-tight leading-none whitespace-nowrap group-hover:text-indigo-400 transition-colors">
                 TenderGuard <span className="text-[10px] font-black uppercase text-indigo-400 bg-indigo-500/20 px-1 py-0.5 rounded border border-indigo-500/30">AI</span>
               </p>
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className={clsx("text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap", ROLE_CHIP[role])}>
-                  {role} Access
-                </span>
-              </div>
+              <p className="text-[9px] font-medium text-indigo-300/60 mt-1 tracking-wide">
+                Procurement Intelligence
+              </p>
             </motion.div>
           )}
         </AnimatePresence>
       </NavLink>
 
-      {/* 1-Click Examiner Demo Mode Button */}
-      <div className="px-2.5 pt-2.5 pb-1 flex-shrink-0">
-        <motion.button
-          onClick={() => setHubOpen(true)}
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.97 }}
-          className={clsx(
-            "w-full flex items-center gap-2 rounded-xl px-2.5 py-2",
-            "bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white font-extrabold text-xs shadow-glow-indigo",
-            "border border-indigo-400/30 transition-all cursor-pointer",
-            collapsed ? "justify-center px-0" : "",
-          )}
-          title="⚡ 1-Click Examiner Demo Hub"
-        >
-          <Sparkles size={14} className="flex-shrink-0 text-white animate-pulse" />
-          <AnimatePresence>
-            {!collapsed && (
-              <motion.span
-                initial={{ opacity: 0, width: 0 }}
-                animate={{ opacity: 1, width: "auto" }}
-                exit={{ opacity: 0, width: 0 }}
-                className="overflow-hidden whitespace-nowrap flex-1 text-left text-xs"
-              >
-                ⚡ 1-Click Demos
-              </motion.span>
-            )}
-          </AnimatePresence>
-        </motion.button>
-      </div>
-
       {/* Global Search shortcut */}
-      <div className="px-2.5 pt-1 pb-1 flex-shrink-0">
+      <div className="px-2.5 pt-2.5 pb-1 flex-shrink-0">
         <motion.button
           onClick={onSearch}
           whileHover={{ scale: 1.02 }}
@@ -246,9 +182,7 @@ export default function Sidebar({ collapsed, onToggle, onSearch }: Props) {
                         "relative flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all group",
                         collapsed ? "justify-center px-0 py-2" : "",
                         isActive
-                          ? (isAdmin
-                              ? "bg-amber-500/15 text-amber-200 border border-amber-500/30 shadow-sm"
-                              : "bg-indigo-600/20 text-indigo-200 border border-indigo-500/30 shadow-sm")
+                          ? "bg-indigo-600/20 text-indigo-200 border border-indigo-500/30 shadow-sm"
                           : "text-navy-300 hover:text-white hover:bg-navy-800/70 border border-transparent",
                       )}
                     >
@@ -322,7 +256,7 @@ export default function Sidebar({ collapsed, onToggle, onSearch }: Props) {
         {user && (
           <div className={clsx("flex items-center gap-2 px-2 py-1.5 rounded-xl bg-navy-800/40 border border-navy-700/40", collapsed ? "justify-center" : "")}>
             <motion.div
-              className={clsx("w-6 h-6 rounded-full flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0 shadow-sm", ROLE_AVATAR[role])}
+              className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0 shadow-sm bg-indigo-500"
               whileHover={{ scale: 1.15 }}
             >
               {user.name[0].toUpperCase()}
@@ -331,7 +265,7 @@ export default function Sidebar({ collapsed, onToggle, onSearch }: Props) {
               {!collapsed && (
                 <motion.div initial={{ opacity: 0, width: 0 }} animate={{ opacity: 1, width: "auto" }} exit={{ opacity: 0, width: 0 }} className="flex-1 overflow-hidden">
                   <p className="text-xs font-semibold text-navy-200 truncate leading-none">{user.name}</p>
-                  <p className={clsx("text-[9px] capitalize mt-0.5", ROLE_ACCENT[role])}>{role}</p>
+                  <p className="text-[9px] text-indigo-400 mt-0.5">TenderGuard User</p>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -365,8 +299,6 @@ export default function Sidebar({ collapsed, onToggle, onSearch }: Props) {
           <ChevronRight size={12} />
         </motion.span>
       </motion.button>
-      {/* Global Examiner Hub Launcher Modal */}
-      <ExaminerHubModal open={hubOpen} onClose={() => setHubOpen(false)} />
     </motion.aside>
   );
 }

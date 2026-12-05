@@ -58,12 +58,18 @@ def _str(row: dict, key: str) -> str:
     return str(v).strip()
 
 
+_CURRENCY_STRIP_RE = re.compile(r"(?i)\b(?:USD|SGD|KES|EUR|GBP|INR)\b|[$€£,]")
+
+
 def _float_or_none(row: dict, key: str) -> Optional[float]:
     v = row.get(key)
     if v is None or str(v).strip() == "":
         return None
     try:
-        return float(v)
+        if isinstance(v, (int, float)):
+            return float(v)
+        cleaned = _CURRENCY_STRIP_RE.sub("", str(v)).strip()
+        return float(cleaned)
     except (TypeError, ValueError):
         return None
 
@@ -176,6 +182,120 @@ def validate_tender_row(
     return ValidationResult.success(obj)
 
 
+def validate_relationship_row(
+    row: dict[str, Any],
+    seen_pairs: Optional[set[tuple[int, int, str]]] = None,
+) -> ValidationResult:
+    """Validate a single vendor_relationship dict."""
+    from app.models.vendor_relationship import RelationshipType
+
+    try:
+        va = int(row.get("vendor_a_id", 0))
+        vb = int(row.get("vendor_b_id", 0))
+    except (TypeError, ValueError):
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "vendor_a_id and vendor_b_id must resolve to positive integers.",
+        )
+
+    if va <= 0 or vb <= 0 or va == vb:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            f"Invalid vendor pair ({va}, {vb}): both IDs must be positive and distinct.",
+        )
+
+    raw_type = _str(row, "relationship_type").lower()
+    try:
+        rtype = RelationshipType(raw_type)
+    except ValueError:
+        valid = [e.value for e in RelationshipType]
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            f"Invalid relationship_type {raw_type!r}; expected one of {valid}.",
+        )
+
+    conf = _float_or_none(row, "confidence_score")
+    if conf is None:
+        conf = 1.0
+    if conf < 0.0 or conf > 1.0:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            f"confidence_score={conf} must be between 0.0 and 1.0.",
+        )
+
+    first_obs = _date_or_none(row, "first_observed")
+    last_obs = _date_or_none(row, "last_observed")
+    if _str(row, "first_observed") and first_obs is None:
+        return ValidationResult.failure(QuarantineReason.INVALID_DATE, "Invalid first_observed date.")
+    if _str(row, "last_observed") and last_obs is None:
+        return ValidationResult.failure(QuarantineReason.INVALID_DATE, "Invalid last_observed date.")
+
+    lo, hi = min(va, vb), max(va, vb)
+    if seen_pairs is not None:
+        key = (lo, hi, rtype.value)
+        if key in seen_pairs:
+            return ValidationResult.failure(
+                QuarantineReason.DUPLICATE_BID_ID,
+                f"Duplicate relationship ({lo}, {hi}, {rtype.value}) in batch.",
+            )
+        seen_pairs.add(key)
+
+    return ValidationResult.success({
+        "vendor_a_id": lo,
+        "vendor_b_id": hi,
+        "relationship_type": rtype,
+        "confidence_score": round(conf, 4),
+        "first_observed": first_obs.date() if first_obs else None,
+        "last_observed": last_obs.date() if last_obs else None,
+    })
+
+
+def validate_historical_award_row(row: dict[str, Any]) -> ValidationResult:
+    """Validate a historical procurement award row (GeBIZ-compatible)."""
+    title = _str(row, "title") or _str(row, "tender_description")
+    if not title:
+        return ValidationResult.failure(
+            QuarantineReason.MISSING_TITLE,
+            "Historical award row is missing 'title' (or 'tender_description').",
+        )
+
+    supplier = _str(row, "supplier_name") or _str(row, "vendor_name")
+    if not supplier or supplier.lower() in ("awarded to no suppliers", "unknown", "n/a"):
+        return ValidationResult.failure(
+            QuarantineReason.MISSING_VENDOR_NAME,
+            f"Historical award row has missing or invalid supplier_name: {supplier!r}.",
+        )
+
+    amt = _float_or_none(row, "awarded_amt")
+    if amt is None:
+        amt = _float_or_none(row, "bid_amount")
+    if amt is None or amt <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"awarded_amt must be > 0 (got {row.get('awarded_amt') or row.get('bid_amount')!r}).",
+        )
+
+    raw_dt = _str(row, "award_date") or _str(row, "published_date")
+    award_dt = _date_or_none(row, "award_date") or _date_or_none(row, "published_date")
+    if raw_dt and award_dt is None:
+        return ValidationResult.failure(
+            QuarantineReason.INVALID_DATE,
+            f"Could not parse award_date: {raw_dt!r}",
+        )
+
+    return ValidationResult.success({
+        "tender_no": _str(row, "tender_no") or _str(row, "tender_id") or None,
+        "title": title,
+        "department": _str(row, "department") or _str(row, "agency") or "Unspecified",
+        "category": _str(row, "category") or None,
+        "supplier_name": supplier,
+        "registration_number": _str(row, "registration_number") or None,
+        "awarded_amt": amt,
+        "currency": _str(row, "currency") or "USD",
+        "award_date": award_dt,
+    })
+
+
 def validate_bid_row(
     row: dict[str, Any],
     seen_bid_keys: Optional[set[tuple]] = None,
@@ -251,6 +371,120 @@ def validate_bid_row(
         )
 
     return ValidationResult.success(obj)
+
+
+def validate_relationship_row(
+    row: dict[str, Any],
+    seen_pairs: Optional[set[tuple[int, int, str]]] = None,
+) -> ValidationResult:
+    """Validate a single vendor_relationship dict."""
+    from app.models.vendor_relationship import RelationshipType
+
+    try:
+        va = int(row.get("vendor_a_id", 0))
+        vb = int(row.get("vendor_b_id", 0))
+    except (TypeError, ValueError):
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "vendor_a_id and vendor_b_id must resolve to positive integers.",
+        )
+
+    if va <= 0 or vb <= 0 or va == vb:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            f"Invalid vendor pair ({va}, {vb}): both IDs must be positive and distinct.",
+        )
+
+    raw_type = _str(row, "relationship_type").lower()
+    try:
+        rtype = RelationshipType(raw_type)
+    except ValueError:
+        valid = [e.value for e in RelationshipType]
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            f"Invalid relationship_type {raw_type!r}; expected one of {valid}.",
+        )
+
+    conf = _float_or_none(row, "confidence_score")
+    if conf is None:
+        conf = 1.0
+    if conf < 0.0 or conf > 1.0:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            f"confidence_score={conf} must be between 0.0 and 1.0.",
+        )
+
+    first_obs = _date_or_none(row, "first_observed")
+    last_obs = _date_or_none(row, "last_observed")
+    if _str(row, "first_observed") and first_obs is None:
+        return ValidationResult.failure(QuarantineReason.INVALID_DATE, "Invalid first_observed date.")
+    if _str(row, "last_observed") and last_obs is None:
+        return ValidationResult.failure(QuarantineReason.INVALID_DATE, "Invalid last_observed date.")
+
+    lo, hi = min(va, vb), max(va, vb)
+    if seen_pairs is not None:
+        key = (lo, hi, rtype.value)
+        if key in seen_pairs:
+            return ValidationResult.failure(
+                QuarantineReason.DUPLICATE_BID_ID,
+                f"Duplicate relationship ({lo}, {hi}, {rtype.value}) in batch.",
+            )
+        seen_pairs.add(key)
+
+    return ValidationResult.success({
+        "vendor_a_id": lo,
+        "vendor_b_id": hi,
+        "relationship_type": rtype,
+        "confidence_score": round(conf, 4),
+        "first_observed": first_obs.date() if first_obs else None,
+        "last_observed": last_obs.date() if last_obs else None,
+    })
+
+
+def validate_historical_award_row(row: dict[str, Any]) -> ValidationResult:
+    """Validate a historical procurement award row (GeBIZ-compatible)."""
+    title = _str(row, "title") or _str(row, "tender_description")
+    if not title:
+        return ValidationResult.failure(
+            QuarantineReason.MISSING_TITLE,
+            "Historical award row is missing 'title' (or 'tender_description').",
+        )
+
+    supplier = _str(row, "supplier_name") or _str(row, "vendor_name")
+    if not supplier or supplier.lower() in ("awarded to no suppliers", "unknown", "n/a"):
+        return ValidationResult.failure(
+            QuarantineReason.MISSING_VENDOR_NAME,
+            f"Historical award row has missing or invalid supplier_name: {supplier!r}.",
+        )
+
+    amt = _float_or_none(row, "awarded_amt")
+    if amt is None:
+        amt = _float_or_none(row, "bid_amount")
+    if amt is None or amt <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"awarded_amt must be > 0 (got {row.get('awarded_amt') or row.get('bid_amount')!r}).",
+        )
+
+    raw_dt = _str(row, "award_date") or _str(row, "published_date")
+    award_dt = _date_or_none(row, "award_date") or _date_or_none(row, "published_date")
+    if raw_dt and award_dt is None:
+        return ValidationResult.failure(
+            QuarantineReason.INVALID_DATE,
+            f"Could not parse award_date: {raw_dt!r}",
+        )
+
+    return ValidationResult.success({
+        "tender_no": _str(row, "tender_no") or _str(row, "tender_id") or None,
+        "title": title,
+        "department": _str(row, "department") or _str(row, "agency") or "Unspecified",
+        "category": _str(row, "category") or None,
+        "supplier_name": supplier,
+        "registration_number": _str(row, "registration_number") or None,
+        "awarded_amt": amt,
+        "currency": _str(row, "currency") or "USD",
+        "award_date": award_dt,
+    })
 
 
 def validate_vendor_row(
@@ -336,3 +570,117 @@ def validate_vendor_row(
         )
 
     return ValidationResult.success(obj)
+
+
+def validate_relationship_row(
+    row: dict[str, Any],
+    seen_pairs: Optional[set[tuple[int, int, str]]] = None,
+) -> ValidationResult:
+    """Validate a single vendor_relationship dict."""
+    from app.models.vendor_relationship import RelationshipType
+
+    try:
+        va = int(row.get("vendor_a_id", 0))
+        vb = int(row.get("vendor_b_id", 0))
+    except (TypeError, ValueError):
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "vendor_a_id and vendor_b_id must resolve to positive integers.",
+        )
+
+    if va <= 0 or vb <= 0 or va == vb:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            f"Invalid vendor pair ({va}, {vb}): both IDs must be positive and distinct.",
+        )
+
+    raw_type = _str(row, "relationship_type").lower()
+    try:
+        rtype = RelationshipType(raw_type)
+    except ValueError:
+        valid = [e.value for e in RelationshipType]
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            f"Invalid relationship_type {raw_type!r}; expected one of {valid}.",
+        )
+
+    conf = _float_or_none(row, "confidence_score")
+    if conf is None:
+        conf = 1.0
+    if conf < 0.0 or conf > 1.0:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            f"confidence_score={conf} must be between 0.0 and 1.0.",
+        )
+
+    first_obs = _date_or_none(row, "first_observed")
+    last_obs = _date_or_none(row, "last_observed")
+    if _str(row, "first_observed") and first_obs is None:
+        return ValidationResult.failure(QuarantineReason.INVALID_DATE, "Invalid first_observed date.")
+    if _str(row, "last_observed") and last_obs is None:
+        return ValidationResult.failure(QuarantineReason.INVALID_DATE, "Invalid last_observed date.")
+
+    lo, hi = min(va, vb), max(va, vb)
+    if seen_pairs is not None:
+        key = (lo, hi, rtype.value)
+        if key in seen_pairs:
+            return ValidationResult.failure(
+                QuarantineReason.DUPLICATE_BID_ID,
+                f"Duplicate relationship ({lo}, {hi}, {rtype.value}) in batch.",
+            )
+        seen_pairs.add(key)
+
+    return ValidationResult.success({
+        "vendor_a_id": lo,
+        "vendor_b_id": hi,
+        "relationship_type": rtype,
+        "confidence_score": round(conf, 4),
+        "first_observed": first_obs.date() if first_obs else None,
+        "last_observed": last_obs.date() if last_obs else None,
+    })
+
+
+def validate_historical_award_row(row: dict[str, Any]) -> ValidationResult:
+    """Validate a historical procurement award row (GeBIZ-compatible)."""
+    title = _str(row, "title") or _str(row, "tender_description")
+    if not title:
+        return ValidationResult.failure(
+            QuarantineReason.MISSING_TITLE,
+            "Historical award row is missing 'title' (or 'tender_description').",
+        )
+
+    supplier = _str(row, "supplier_name") or _str(row, "vendor_name")
+    if not supplier or supplier.lower() in ("awarded to no suppliers", "unknown", "n/a"):
+        return ValidationResult.failure(
+            QuarantineReason.MISSING_VENDOR_NAME,
+            f"Historical award row has missing or invalid supplier_name: {supplier!r}.",
+        )
+
+    amt = _float_or_none(row, "awarded_amt")
+    if amt is None:
+        amt = _float_or_none(row, "bid_amount")
+    if amt is None or amt <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"awarded_amt must be > 0 (got {row.get('awarded_amt') or row.get('bid_amount')!r}).",
+        )
+
+    raw_dt = _str(row, "award_date") or _str(row, "published_date")
+    award_dt = _date_or_none(row, "award_date") or _date_or_none(row, "published_date")
+    if raw_dt and award_dt is None:
+        return ValidationResult.failure(
+            QuarantineReason.INVALID_DATE,
+            f"Could not parse award_date: {raw_dt!r}",
+        )
+
+    return ValidationResult.success({
+        "tender_no": _str(row, "tender_no") or _str(row, "tender_id") or None,
+        "title": title,
+        "department": _str(row, "department") or _str(row, "agency") or "Unspecified",
+        "category": _str(row, "category") or None,
+        "supplier_name": supplier,
+        "registration_number": _str(row, "registration_number") or None,
+        "awarded_amt": amt,
+        "currency": _str(row, "currency") or "USD",
+        "award_date": award_dt,
+    })

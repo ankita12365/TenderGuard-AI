@@ -21,7 +21,6 @@ from app.api.endpoints.simulator   import router as simulator_router
 from app.api.endpoints.propagation import router as propagation_router
 from app.api.endpoints.reports     import router as reports_router
 from app.api.endpoints.audit       import router as audit_router
-from app.api.endpoints.mvp_portal  import router as portal_router
 
 api_router = APIRouter()
 
@@ -59,11 +58,8 @@ api_router.include_router(propagation_router, prefix="/propagation", tags=["prop
 # ── Novelty 4: Bid-Rigging Simulator & Calibration Lab ────────────────────────
 api_router.include_router(simulator_router, prefix="/simulator", tags=["simulator"])
 
-# ── Novelty 5: Cryptographic Blockchain Ledger & Tamper Proof Chain ───────────
+# ── Tamper-Evident Audit Ledger & Tamper Proof Chain ──────────────────────────
 api_router.include_router(audit_router, prefix="/audit", tags=["audit"])
 
 # ── Forensic PDF Audit Dossiers ───────────────────────────────────────────────
 api_router.include_router(reports_router, prefix="/reports", tags=["reports"])
-
-# ── Multi-Role E-Procurement Governance Suite ─────────────────────────────────
-api_router.include_router(portal_router, prefix="/portal", tags=["portal"])
