@@ -1,0 +1,328 @@
+{
+  "generated_at": "2026-12-06T14:12:32.471375+00:00",
+  "total_scenarios": 10,
+  "passed_scenarios": 10,
+  "failed_scenarios": 0,
+  "pass_rate": 1.0,
+  "scenarios": [
+    {
+      "file": "01_Normal_Competition.xlsx",
+      "passed": true,
+      "expected_risk": "low",
+      "actual_risk": "low",
+      "expected_signals": [],
+      "actual_signals": [],
+      "composite_score": 8.87,
+      "ml_model_score": 8.87,
+      "statistical_risk_score": 3.47,
+      "graph_risk_score": 0.0,
+      "sub_scores": {
+        "price_anomaly": 10.4,
+        "repeated_winner": null,
+        "vendor_relation": 0.0,
+        "bid_rotation": null,
+        "cover_bidding": 0.0,
+        "complementary_bidding": 0.0,
+        "collusion_emergence": 0.0
+      },
+      "alerts_count": 0,
+      "tenders_imported": 1,
+      "quarantined_rows": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "quarantined": 0
+      },
+      "notes": "Healthy 4-bidder spread (~18% range) with independent vendors."
+    },
+    {
+      "file": "02_Price_Anomaly.xlsx",
+      "passed": true,
+      "expected_risk": "high",
+      "actual_risk": "critical",
+      "expected_signals": [
+        "price_anomaly"
+      ],
+      "actual_signals": [
+        "price_anomaly"
+      ],
+      "composite_score": 100.0,
+      "ml_model_score": 100.0,
+      "statistical_risk_score": 33.33,
+      "graph_risk_score": 0.0,
+      "sub_scores": {
+        "price_anomaly": 100.0,
+        "repeated_winner": null,
+        "vendor_relation": 0.0,
+        "bid_rotation": null,
+        "cover_bidding": 0.0,
+        "complementary_bidding": 0.0,
+        "collusion_emergence": 0.0
+      },
+      "alerts_count": 1,
+      "tenders_imported": 1,
+      "quarantined_rows": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "quarantined": 0
+      },
+      "notes": "Severe underbid ($950k vs $4.5M estimate) and extreme outlier ($14.2M)."
+    },
+    {
+      "file": "03_Repeated_Winner.xlsx",
+      "passed": true,
+      "expected_risk": "high",
+      "actual_risk": "critical",
+      "expected_signals": [
+        "repeated_winner"
+      ],
+      "actual_signals": [
+        "price_anomaly",
+        "repeated_winner",
+        "bid_rotation"
+      ],
+      "composite_score": 100.0,
+      "ml_model_score": 100.0,
+      "statistical_risk_score": 53.0,
+      "graph_risk_score": 100.0,
+      "sub_scores": {
+        "price_anomaly": 100.0,
+        "repeated_winner": 100.0,
+        "vendor_relation": 0.0,
+        "bid_rotation": 65.0,
+        "cover_bidding": 0.0,
+        "complementary_bidding": 0.0,
+        "collusion_emergence": 24.43
+      },
+      "alerts_count": 4,
+      "tenders_imported": 5,
+      "quarantined_rows": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "quarantined": 0
+      },
+      "notes": "Single vendor wins 5/5 consecutive departmental contracts (100% concentration)."
+    },
+    {
+      "file": "04_Bid_Rotation.xlsx",
+      "passed": true,
+      "expected_risk": "high",
+      "actual_risk": "high",
+      "expected_signals": [
+        "bid_rotation"
+      ],
+      "actual_signals": [
+        "bid_rotation",
+        "complementary_bidding"
+      ],
+      "composite_score": 52.41,
+      "ml_model_score": 14.63,
+      "statistical_risk_score": 48.86,
+      "graph_risk_score": 100.0,
+      "sub_scores": {
+        "price_anomaly": 11.25,
+        "repeated_winner": 38.07,
+        "vendor_relation": 0.0,
+        "bid_rotation": 100.0,
+        "cover_bidding": 0.0,
+        "complementary_bidding": 95.0,
+        "collusion_emergence": 47.21
+      },
+      "alerts_count": 3,
+      "tenders_imported": 6,
+      "quarantined_rows": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "quarantined": 0
+      },
+      "notes": "Strict A-B-C-A-B-C cyclical winning sequence across 6 tenders."
+    },
+    {
+      "file": "05_Cover_Bidding.xlsx",
+      "passed": true,
+      "expected_risk": "high",
+      "actual_risk": "critical",
+      "expected_signals": [
+        "cover_bidding"
+      ],
+      "actual_signals": [
+        "cover_bidding",
+        "complementary_bidding"
+      ],
+      "composite_score": 90.0,
+      "ml_model_score": 3.46,
+      "statistical_risk_score": 60.27,
+      "graph_risk_score": 0.0,
+      "sub_scores": {
+        "price_anomaly": 0.8,
+        "repeated_winner": null,
+        "vendor_relation": 0.0,
+        "bid_rotation": null,
+        "cover_bidding": 90.0,
+        "complementary_bidding": 90.0,
+        "collusion_emergence": 0.0
+      },
+      "alerts_count": 1,
+      "tenders_imported": 1,
+      "quarantined_rows": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "quarantined": 0
+      },
+      "notes": "Losing bids clustered +1.3% and +1.7% above winning price."
+    },
+    {
+      "file": "06_Complementary_Bidding.xlsx",
+      "passed": true,
+      "expected_risk": "high",
+      "actual_risk": "critical",
+      "expected_signals": [
+        "complementary_bidding",
+        "cover_bidding"
+      ],
+      "actual_signals": [
+        "cover_bidding",
+        "complementary_bidding"
+      ],
+      "composite_score": 81.75,
+      "ml_model_score": 3.46,
+      "statistical_risk_score": 55.36,
+      "graph_risk_score": 0.0,
+      "sub_scores": {
+        "price_anomaly": 1.07,
+        "repeated_winner": null,
+        "vendor_relation": 0.0,
+        "bid_rotation": null,
+        "cover_bidding": 75.0,
+        "complementary_bidding": 90.0,
+        "collusion_emergence": 0.0
+      },
+      "alerts_count": 1,
+      "tenders_imported": 1,
+      "quarantined_rows": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "quarantined": 0
+      },
+      "notes": "All 3 bids fall within 0.6% of each other (symmetric complementary pricing)."
+    },
+    {
+      "file": "07_Vendor_Collusion.xlsx",
+      "passed": true,
+      "expected_risk": "critical",
+      "actual_risk": "critical",
+      "expected_signals": [
+        "vendor_relation"
+      ],
+      "actual_signals": [
+        "vendor_relation",
+        "cover_bidding"
+      ],
+      "composite_score": 79.3,
+      "ml_model_score": 8.87,
+      "statistical_risk_score": 21.95,
+      "graph_risk_score": 96.0,
+      "sub_scores": {
+        "price_anomaly": 10.86,
+        "repeated_winner": null,
+        "vendor_relation": 51.8,
+        "bid_rotation": null,
+        "cover_bidding": 55.0,
+        "complementary_bidding": 0.0,
+        "collusion_emergence": 0.0
+      },
+      "alerts_count": 1,
+      "tenders_imported": 1,
+      "quarantined_rows": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "quarantined": 0
+      },
+      "notes": "Winning and competing vendor share director (Victor Vance) and registered address."
+    },
+    {
+      "file": "08_Mixed_Anomalies.xlsx",
+      "passed": true,
+      "expected_risk": "critical",
+      "actual_risk": "critical",
+      "expected_signals": [
+        "vendor_relation",
+        "cover_bidding",
+        "price_anomaly"
+      ],
+      "actual_signals": [
+        "price_anomaly",
+        "vendor_relation",
+        "cover_bidding"
+      ],
+      "composite_score": 97.5,
+      "ml_model_score": 92.86,
+      "statistical_risk_score": 42.4,
+      "graph_risk_score": 95.0,
+      "sub_scores": {
+        "price_anomaly": 52.21,
+        "repeated_winner": null,
+        "vendor_relation": 60.0,
+        "bid_rotation": null,
+        "cover_bidding": 75.0,
+        "complementary_bidding": 0.0,
+        "collusion_emergence": 0.0
+      },
+      "alerts_count": 2,
+      "tenders_imported": 1,
+      "quarantined_rows": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "quarantined": 0
+      },
+      "notes": "Combines shared director/bank account, +1.8% cover bid, and 55% below-estimate pricing."
+    },
+    {
+      "file": "09_Invalid_Records.xlsx",
+      "passed": true,
+      "expected_risk": "quarantined",
+      "actual_risk": "quarantined",
+      "expected_signals": [
+        "quarantine_validation"
+      ],
+      "actual_signals": [
+        "quarantine_validation"
+      ],
+      "quarantined_rows": 4,
+      "tenders_imported": 0,
+      "notes": "All rows intentionally fail validation (missing title, negative value, bad date, unresolved FK) and should be quarantined."
+    },
+    {
+      "file": "10_Insufficient_Data.xlsx",
+      "passed": true,
+      "expected_risk": "insufficient_data",
+      "actual_risk": "insufficient_data",
+      "expected_signals": [
+        "insufficient_data"
+      ],
+      "actual_signals": [
+        "insufficient_data"
+      ],
+      "composite_score": null,
+      "ml_model_score": null,
+      "statistical_risk_score": null,
+      "graph_risk_score": null,
+      "sub_scores": {
+        "price_anomaly": null,
+        "repeated_winner": null,
+        "vendor_relation": null,
+        "bid_rotation": null,
+        "cover_bidding": null,
+        "complementary_bidding": null,
+        "collusion_emergence": null
+      },
+      "alerts_count": 0,
+      "tenders_imported": 1,
+      "quarantined_rows": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "quarantined": 0
+      },
+      "notes": "Single bid and missing estimated_value/dates/description -> triggers insufficient_data status."
+    }
+  ]
+}

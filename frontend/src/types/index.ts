@@ -67,6 +67,18 @@ export interface VendorSummary extends Vendor {
   total_bids: number; wins: number; win_rate: number;
   risk_category?: string;
   flagged_ties_count?: number;
+  total_awarded_value?: number;
+  department_concentration?: {
+    hhi: number;
+    top_department?: string | null;
+    top_department_share_pct: number;
+    departments: Array<{
+      department: string;
+      bids: number;
+      wins: number;
+      share_pct: number;
+    }>;
+  };
 }
 
 export interface VendorBidOut {
@@ -76,6 +88,16 @@ export interface VendorBidOut {
   bid_amount: number; is_winner: boolean;
   submission_date?: string;
   risk_score?: number; risk_category?: RiskCategory;
+}
+
+export interface TenderSimilarity {
+  tender_id: number;
+  tender_title: string;
+  department?: string;
+  category?: string;
+  similarity_score: number;
+  is_duplicate_suspect: boolean;
+  common_terms: string[];
 }
 
 // ─── Vendor Relationship ─────────────────────────────────────────────────────

@@ -178,6 +178,15 @@ See [`backend/.env.example`](backend/.env.example) for available environment var
 | `SCORE_WEIGHT_REPEATED_WINNER` | Weight for repeated winner detector | `0.30` |
 | `SCORE_WEIGHT_VENDOR_RELATION` | Weight for vendor relation detector | `0.30` |
 | `JWT_SECRET_KEY` | Secret key for HMAC-SHA256 JWT signing | *(override in production)* |
+| `ENVIRONMENT` | `development` \| `production` | `development` |
+| `DEMO_MODE` | Enable demo tamper/repair operations (`false` in production) | `false` |
+
+### Secure Production Deployment Checklist
+
+1. **Set strong secrets**: Generate a 64-character hex `JWT_SECRET_KEY` and set `ENVIRONMENT=production` and `DEMO_MODE=false`.
+2. **Never use default demo passwords**: Set an explicit `DEFAULT_USER_PASSWORD` (12+ characters; `demo123` / `admin123` / `changeme` are rejected in production).
+3. **Run database migrations**: Execute `alembic upgrade head` before starting `uvicorn` / `gunicorn`.
+4. **Serve over HTTPS/TLS**: Deploy with `docker-compose.prod.yml` behind Nginx (`nginx/nginx.conf`) so `HttpOnly; Secure; SameSite=Lax` session cookies (`tg_session`) are protected in transit.
 
 ---
 

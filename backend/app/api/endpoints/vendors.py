@@ -37,6 +37,8 @@ class VendorSummary(BaseModel):
     flagged_ties_count: int = 0
     risk_category: str = "low"
     max_risk_score: float = 0.0
+    total_awarded_value: float = 0.0
+    department_concentration: dict = {}
     model_config = {"from_attributes": True}
 
 
@@ -85,12 +87,39 @@ def _build_vendor_summary(v: Vendor, db: Session) -> VendorSummary:
     )
     tender_ids = [b.tender_id for b in bids]
     max_risk = 0.0
+    dept_bids_map: dict[str, int] = {}
+    dept_wins_map: dict[str, int] = {}
+    total_awarded_val = 0.0
     if tender_ids:
-        t_scores = db.query(Tender.risk_score).filter(Tender.id.in_(tender_ids), Tender.risk_score.isnot(None)).all()
+        t_rows = db.query(Tender.id, Tender.risk_score, Tender.department).filter(Tender.id.in_(tender_ids)).all()
+        dept_by_tid = {r[0]: (r[2] or "Unspecified") for r in t_rows}
+        t_scores = [r[1] for r in t_rows if r[1] is not None]
         if t_scores:
-            max_risk = max((s[0] * 100.0 if s[0] <= 1.0 else s[0]) for s in t_scores)
+            max_risk = max((s * 100.0 if s <= 1.0 else s) for s in t_scores)
+        for b in bids:
+            d = dept_by_tid.get(b.tender_id, "Unspecified")
+            dept_bids_map[d] = dept_bids_map.get(d, 0) + 1
+            if b.is_winner:
+                dept_wins_map[d] = dept_wins_map.get(d, 0) + 1
+                total_awarded_val += float(b.bid_amount or 0.0)
     if ties > 0 and max_risk < 51:
         max_risk = max(max_risk, min(100.0, 35.0 + ties * 18.0))
+
+    total_b = len(bids)
+    dept_hhi = (
+        round(sum((cnt / total_b) ** 2 for cnt in dept_bids_map.values()), 4)
+        if total_b > 0 else 0.0
+    )
+    dept_breakdown = [
+        {
+            "department": d,
+            "bids": cnt,
+            "wins": dept_wins_map.get(d, 0),
+            "share_pct": round((cnt / total_b) * 100.0, 1) if total_b > 0 else 0.0,
+        }
+        for d, cnt in sorted(dept_bids_map.items(), key=lambda item: -item[1])
+    ]
+    top_dept = dept_breakdown[0] if dept_breakdown else None
 
     dirs: list[str] = []
     if v.directors:
@@ -113,6 +142,13 @@ def _build_vendor_summary(v: Vendor, db: Session) -> VendorSummary:
         flagged_ties_count=ties,
         risk_category=_risk_cat_from_100(max_risk),
         max_risk_score=round(max_risk, 1),
+        total_awarded_value=round(total_awarded_val, 2),
+        department_concentration={
+            "hhi": dept_hhi,
+            "top_department": top_dept["department"] if top_dept else None,
+            "top_department_share_pct": top_dept["share_pct"] if top_dept else 0.0,
+            "departments": dept_breakdown[:10],
+        },
     )
 
 
@@ -212,3 +248,114 @@ def get_vendor_bids(
             risk_category=rcat,
         ))
     return out
+
+
+
+class TenderSimilarityOut(BaseModel):
+    """Tender document similarity result"""
+    tender_id: int
+    tender_title: str
+    department: Optional[str]
+    category: Optional[str]
+    similarity_score: float
+    is_duplicate_suspect: bool
+    common_terms: list[str] = []
+
+
+@router.get("/{vendor_id}/tender-similarity", response_model=list[TenderSimilarityOut])
+def get_tender_similarity(
+    vendor_id: int,
+    min_similarity: float = Query(0.6, ge=0.0, le=1.0, description="Minimum cosine similarity threshold"),
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
+    """
+    Analyze tender document similarity using TF-IDF and cosine similarity.
+    Returns tenders bid on by this vendor that are suspiciously similar to each other,
+    indicating potential duplicate submissions or coordinated bidding patterns.
+    """
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.metrics.pairwise import cosine_similarity
+    import numpy as np
+
+    # Get all tenders this vendor bid on
+    rows = (
+        db.query(Bid, Tender)
+        .join(Tender, Tender.id == Bid.tender_id)
+        .filter(Bid.vendor_id == vendor_id)
+        .order_by(Bid.id.desc())
+        .all()
+    )
+
+    if len(rows) < 2:
+        return []  # Need at least 2 tenders to compare
+
+    # Extract tender documents (title + description if available)
+    tender_docs = []
+    tender_meta = []
+    for (bid, tender) in rows:
+        # Combine title and description for better similarity matching
+        doc = tender.title or ""
+        if hasattr(tender, 'description') and tender.description:
+            doc += " " + tender.description
+        
+        tender_docs.append(doc)
+        tcat = tender.category.value if hasattr(tender.category, "value") else str(tender.category) if tender.category else None
+        tender_meta.append({
+            "tender_id": tender.id,
+            "tender_title": tender.title,
+            "department": tender.department,
+            "category": tcat,
+        })
+
+    # Compute TF-IDF vectors
+    try:
+        vectorizer = TfidfVectorizer(
+            max_features=500,
+            stop_words='english',
+            ngram_range=(1, 2),  # Include unigrams and bigrams
+            min_df=1,
+            max_df=0.95
+        )
+        tfidf_matrix = vectorizer.fit_transform(tender_docs)
+        
+        # Compute pairwise cosine similarity
+        cosine_sim = cosine_similarity(tfidf_matrix, tfidf_matrix)
+        
+        # Find similar pairs (excluding self-similarity)
+        similar_pairs = []
+        for i in range(len(tender_docs)):
+            for j in range(i + 1, len(tender_docs)):
+                similarity = cosine_sim[i][j]
+                if similarity >= min_similarity:
+                    # Get common important terms
+                    tfidf_i = tfidf_matrix[i].toarray()[0]
+                    tfidf_j = tfidf_matrix[j].toarray()[0]
+                    feature_names = vectorizer.get_feature_names_out()
+                    
+                    # Find terms that are important in both documents
+                    common_scores = np.minimum(tfidf_i, tfidf_j)
+                    top_indices = np.argsort(common_scores)[-5:][::-1]  # Top 5 common terms
+                    common_terms = [feature_names[idx] for idx in top_indices if common_scores[idx] > 0.1]
+                    
+                    similar_pairs.append({
+                        "tender_id": tender_meta[j]["tender_id"],
+                        "tender_title": tender_meta[j]["tender_title"],
+                        "department": tender_meta[j]["department"],
+                        "category": tender_meta[j]["category"],
+                        "similarity_score": round(float(similarity), 3),
+                        "is_duplicate_suspect": similarity >= 0.85,  # Very high similarity threshold
+                        "common_terms": common_terms
+                    })
+        
+        # Sort by similarity score descending and limit results
+        similar_pairs.sort(key=lambda x: x["similarity_score"], reverse=True)
+        return similar_pairs[:limit]
+        
+    except Exception as e:
+        logger.error(f"TF-IDF similarity computation failed: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to compute tender similarity: {str(e)}"
+        )

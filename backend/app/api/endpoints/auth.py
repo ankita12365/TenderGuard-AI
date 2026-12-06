@@ -83,13 +83,40 @@ def ensure_default_user(db: Session) -> None:
     """
     Seed the initial unified user from configuration if the `users` table is empty.
     Never seeds if any user already exists.
+    
+    Security: In production, requires explicit environment variables for credentials.
     """
     if db.query(User).count() > 0:
         return
+    
+    # Security check: prevent using empty or default credentials in production
+    is_prod = settings.ENVIRONMENT.lower() == "production"
+    
+    if is_prod:
+        if not settings.DEFAULT_USER_EMAIL or not settings.DEFAULT_USER_PASSWORD:
+            raise RuntimeError(
+                "SECURITY: Cannot initialize default user in production without "
+                "explicit DEFAULT_USER_EMAIL and DEFAULT_USER_PASSWORD environment variables."
+            )
+        if settings.DEFAULT_USER_PASSWORD in ("demo123", "password", "admin", "admin123", "changeme"):
+            raise RuntimeError(
+                "SECURITY: Cannot use weak or default password in production. "
+                "Set a strong DEFAULT_USER_PASSWORD environment variable (20+ characters)."
+            )
+        if len(settings.DEFAULT_USER_PASSWORD) < 12:
+            raise RuntimeError(
+                "SECURITY: Production default user password must be at least 12 characters. "
+                f"Current length: {len(settings.DEFAULT_USER_PASSWORD)}"
+            )
+    
     email = settings.DEFAULT_USER_EMAIL.strip().lower()
+    if not email:
+        logger.warning("No DEFAULT_USER_EMAIL set - skipping user initialization")
+        return
+        
     user = User(
         email=email,
-        name=settings.DEFAULT_USER_NAME,
+        name=settings.DEFAULT_USER_NAME or "System Administrator",
         role="admin",
         password_hash=hash_password(settings.DEFAULT_USER_PASSWORD),
         is_active=True,
@@ -301,20 +328,65 @@ def get_me(
 
 @router.post("/change-password")
 def change_password(
+    request: Request,
+    response: Response,
     payload: ChangePasswordRequest,
     current: TokenPayload = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Update the authenticated user's password."""
+    """
+    Update the authenticated user's password.
+    Security: Revokes ALL other sessions except the current one after password change.
+    """
     if len(payload.new_password) < 6:
         raise HTTPException(status_code=422, detail="New password must be at least 6 characters.")
+    
+    # Recommend stronger passwords in production
+    is_prod = settings.ENVIRONMENT.lower() == "production"
+    if is_prod and len(payload.new_password) < 12:
+        raise HTTPException(
+            status_code=422, 
+            detail="Production environments require passwords of at least 12 characters."
+        )
+    
     user = db.query(User).filter(User.email == current.sub).first()
     if not user or not verify_password(payload.current_password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect.")
+    
+    # Update password
     user.password_hash = hash_password(payload.new_password)
-    db.add(ActivityLog(actor=user.email, action="password_changed", category="auth", detail="{}"))
+    
+    # Security: Revoke all OTHER sessions (keep current session active)
+    now = datetime.now(timezone.utc)
+    revoked_count = 0
+    other_sessions = (
+        db.query(UserSession)
+        .filter(
+            UserSession.user_email == user.email,
+            UserSession.revoked_at.is_(None),
+            UserSession.session_id != (current.sid or "")
+        )
+        .all()
+    )
+    
+    for sess in other_sessions:
+        sess.revoked_at = now
+        revoked_count += 1
+    
+    client_ip = request.client.host if request.client else "unknown"
+    db.add(ActivityLog(
+        actor=user.email, 
+        action="password_changed", 
+        category="auth", 
+        detail=f'{{"revoked_sessions": {revoked_count}, "ip": "{client_ip}"}}'
+    ))
     db.commit()
-    return {"ok": True, "message": "Password updated successfully."}
+    
+    return {
+        "ok": True, 
+        "message": "Password updated successfully. All other sessions have been revoked.",
+        "revoked_sessions": revoked_count
+    }
 
 
 @router.get("/users", response_model=list[UserProfile])

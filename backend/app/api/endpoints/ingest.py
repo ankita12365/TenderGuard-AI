@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal, get_db
 from app.core.security import TokenPayload, get_current_user, require_admin
+from app.core.config import settings
 from app.models.activity_log import ActivityLog
 from app.models.bid import Bid
 from app.models.ingest_job import IngestJob
@@ -69,7 +70,8 @@ from app.services.validators import (
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB
+# File size limit from configuration (default 50 MB)
+MAX_FILE_SIZE_BYTES = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
 SheetType = Literal[
     "tenders",

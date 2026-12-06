@@ -123,28 +123,156 @@ def test_insufficient_data_single_bid_tender(
     assert r.status_code == 200
     data = r.json()
     assert data["data_completeness"]["insufficient_data"] is True
+    assert data["risk_category"] == "insufficient_data"
     assert data["explanation_json"]["risk_category"] == "insufficient_data"
+    assert data["explanation_json"]["risk_dimensions"]["final_risk"]["reliable"] is False
+    assert data["explanation_json"]["risk_dimensions"]["final_risk"]["score"] is None
+    # Unavailable detectors return None instead of 0.0
+    assert data["explanation_json"]["sub_scores"]["bid_rotation"] is None
+    assert data["explanation_json"]["detector_availability"]["bid_rotation"]["status"] == "unavailable"
+
+
+def test_strong_relational_evidence_not_suppressed_and_alerts_emitted():
+    from app.core.risk_policy import (
+        compute_hybrid_risk_score,
+        compute_weighted_detector_score,
+        generate_investigation_alerts,
+    )
+
+    sub_scores = {
+        "price_anomaly": 10.0,
+        "repeated_winner": 12.0,
+        "vendor_relation": 90.0,
+        "bid_rotation": None,
+        "cover_bidding": 70.0,
+        "complementary_bidding": 20.0,
+        "collusion_emergence": 75.0,
+    }
+    availability = {
+        k: {"available": v is not None, "status": "available" if v is not None else "unavailable"}
+        for k, v in sub_scores.items()
+    }
+    rel_feats = {
+        "co_bidding_frequency": 0.80,
+        "jaccard_similarity": 0.75,
+        "community_density": 0.80,
+        "vendor_relationship_evidence": 0.90,
+    }
+
+    hybrid_score, method = compute_hybrid_risk_score(
+        ml_model_score=8.0,
+        relational_signal_score=90.0,
+        sub_scores=sub_scores,
+        relational_features=rel_feats,
+    )
+    assert hybrid_score >= 70.0
+    assert method == "hybrid_ml_plus_strong_relational_override"
+
+    alerts = generate_investigation_alerts(sub_scores, availability, rel_feats, insufficient_data=False)
+    alert_ids = {a["alert_id"] for a in alerts}
+    assert "DIRECT_CORPORATE_LINK" in alert_ids
+    assert "HIGH_CO_BIDDING_CARTEL" in alert_ids
+
+    w_score, norm_w = compute_weighted_detector_score(sub_scores, availability)
+    assert w_score is not None
+    assert norm_w["bid_rotation"] == 0.0
+    assert abs(sum(norm_w.values()) - 1.0) < 1e-2
+
+
+def test_intelligence_hhi_vendor_profile_and_tfidf_similarity(
+    client: TestClient,
+    db_session: Session,
+    auth_headers: dict[str, str],
+):
+    v1 = Vendor(name="Alpha Infra", registration_number="REG-INT-1", source="user_upload")
+    v2 = Vendor(name="Beta Infra", registration_number="REG-INT-2", source="user_upload")
+    t1 = Tender(
+        title="Highway Bridge Rehabilitation Phase One",
+        department="Roads Authority",
+        category="construction",
+        estimated_value=2_000_000,
+        description="Rehabilitation of reinforced concrete bridge deck and expansion joints.",
+        status="awarded",
+        risk_score=0.80,
+        source="user_upload",
+    )
+    t2 = Tender(
+        title="Highway Bridge Rehabilitation Phase Two",
+        department="Roads Authority",
+        category="construction",
+        estimated_value=2_100_000,
+        description="Rehabilitation of reinforced concrete bridge deck and expansion joints.",
+        status="awarded",
+        risk_score=0.30,
+        source="user_upload",
+    )
+    db_session.add_all([v1, v2, t1, t2])
+    db_session.flush()
+    db_session.add_all([
+        Bid(tender_id=t1.id, vendor_id=v1.id, bid_amount=1_950_000, is_winner=True, source="user_upload"),
+        Bid(tender_id=t1.id, vendor_id=v2.id, bid_amount=2_050_000, is_winner=False, source="user_upload"),
+        Bid(tender_id=t2.id, vendor_id=v1.id, bid_amount=2_000_000, is_winner=True, source="user_upload"),
+        Bid(tender_id=t2.id, vendor_id=v2.id, bid_amount=2_150_000, is_winner=False, source="user_upload"),
+    ])
+    db_session.commit()
+
+    r_ven = client.get(f"/api/v1/vendors/{v1.id}", headers=auth_headers)
+    assert r_ven.status_code == 200
+    v_data = r_ven.json()
+    assert v_data["department_concentration"]["hhi"] == 1.0
+    assert v_data["department_concentration"]["top_department"] == "Roads Authority"
+    assert v_data["total_awarded_value"] == 3_950_000.0
+
+    r_hhi = client.get("/api/v1/analytics/market-concentration", headers=auth_headers)
+    assert r_hhi.status_code == 200
+    assert any(seg["department"] == "Roads Authority" and seg["hhi"] == 10000.0 for seg in r_hhi.json())
+
+    r_sum = client.get("/api/v1/analytics/summary", headers=auth_headers)
+    assert r_sum.status_code == 200
+    assert r_sum.json()["flagged_contract_value"] >= 2_000_000.0
+    assert "not confirmed fraud loss" in r_sum.json()["flagged_value_note"].lower()
+
+    r_sim = client.get(f"/api/v1/tenders/{t1.id}/document-similarity", headers=auth_headers)
+    assert r_sim.status_code == 200
+    sim_data = r_sim.json()
+    assert sim_data["near_duplicates_count"] >= 1
+    assert sim_data["matches"][0]["tender_id"] == t2.id
+    assert sim_data["matches"][0]["is_near_duplicate"] is True
 
 
 def test_audit_chain_verify_tamper_detection_and_repair(
     client: TestClient,
     db_session: Session,
     auth_headers: dict[str, str],
+    monkeypatch,
 ):
+    from app.core.config import settings
+
+    # By default (DEMO_MODE=False), destructive tamper/repair endpoints must be forbidden (403)
+    monkeypatch.setattr(settings, "DEMO_MODE", False)
+    assert client.post("/api/v1/audit/simulate-tamper", headers=auth_headers, json={}).status_code == 403
+    assert client.post("/api/v1/audit/repair", headers=auth_headers).status_code == 403
+
+    # Even if DEMO_MODE=True, production environment must block destructive audit ops
+    monkeypatch.setattr(settings, "DEMO_MODE", True)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    assert client.post("/api/v1/audit/simulate-tamper", headers=auth_headers, json={}).status_code == 403
+
+    # In isolated non-production demo mode, tamper + repair works and preserves evidence
+    monkeypatch.setattr(settings, "ENVIRONMENT", "test")
     r_ledger = client.get("/api/v1/audit/ledger", headers=auth_headers)
     assert r_ledger.status_code == 200
     assert r_ledger.json()["is_valid"] is True
 
-    # Simulate tampering via endpoint (changes detail & corrupts current_hash)
     r_tamper = client.post("/api/v1/audit/simulate-tamper", headers=auth_headers, json={})
     assert r_tamper.status_code == 200
     r_ver = client.post("/api/v1/audit/verify", headers=auth_headers)
     assert r_ver.status_code == 200
     assert r_ver.json()["is_valid"] is False
 
-    # Also verify that modifying detail alone WITHOUT clearing current_hash is caught!
     r_rep = client.post("/api/v1/audit/repair", headers=auth_headers)
     assert r_rep.status_code == 200
+    assert r_rep.json()["preserved_tampered_count"] >= 1
     assert client.post("/api/v1/audit/verify", headers=auth_headers).json()["is_valid"] is True
 
     head = db_session.query(AuditLog).order_by(AuditLog.id.desc()).first()

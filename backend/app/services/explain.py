@@ -350,11 +350,12 @@ def build_explanation(
     except (json.JSONDecodeError, ValueError):
         return _empty_explanation()
 
-    composite     = float(data.get("composite_score", 0.0))
-    risk_category = str(data.get("risk_category", "low"))
+    composite     = float(data.get("composite_score") or 0.0)
+    risk_category = str(data.get("risk_category", "insufficient_data" if composite is None else "low"))
     sub_scores    = data.get("sub_scores", {})
     weights       = data.get("weights", {})
     details       = data.get("detail", {})
+    availability  = data.get("detector_availability", {})
 
     # ── Build per-factor breakdown ────────────────────────────────────────
     factor_names = [
@@ -367,13 +368,17 @@ def build_explanation(
     breakdowns: list[FactorBreakdown] = []
 
     for fname in present_factors:
-        raw_sub    = float(sub_scores.get(fname, 0.0))
+        raw_val    = sub_scores.get(fname)
+        is_avail   = availability.get(fname, {}).get("available", raw_val is not None)
+        raw_sub    = float(raw_val) if raw_val is not None else 0.0
         raw_weight = float(weights.get(fname, 1.0 / len(present_factors)))
-        contribution = round(raw_sub * raw_weight, 2)
+        contribution = round(raw_sub * raw_weight, 2) if (is_avail and raw_val is not None) else 0.0
         detail_d   = details.get(fname, {})
 
-        # Pick the appropriate description builder
-        if fname == "price_anomaly":
+        if not is_avail or raw_val is None:
+            reason = availability.get(fname, {}).get("reason") or "Required detector inputs are missing."
+            desc = f"Unavailable ({reason})"
+        elif fname == "price_anomaly":
             desc = _describe_price_anomaly(detail_d, raw_sub)
         elif fname == "repeated_winner":
             desc = _describe_repeated_winner(detail_d, raw_sub)

@@ -1,15 +1,20 @@
 {
   "model_name": "TenderGuard Composite XGBoost Classifier",
   "model_version": "v3.1-calibrated-leakage-free",
-  "trained_at": "2026-12-05T07:25:24.303293",
+  "trained_at": "2026-12-05T08:30:51.807223",
   "random_seed": 42,
-  "leakage_fix": "Features computed via app.services.feature_pipeline.compute_time_aware_dataset_features using strictly prior tenders (published_date < t.published_date). Zero label access.",
-  "feature_engineering": "time-aware label-free structural & historical bid statistics",
-  "split_strategy": "chronological_date_grouped",
+  "leakage_fix": "Features computed via app.services.feature_pipeline.compute_time_aware_dataset_features using information availability timestamps (effective_timestamp < t.effective_timestamp) and bounded department windows (WIN_HISTORY_WINDOW=100). Zero label access.",
+  "feature_engineering": "time-aware label-free structural, concentration, and rotation statistics",
+  "split_strategy": "chronological_effective_timestamp_grouped",
+  "cv_strategy": "TimeSeriesSplit_5_fold_chronological",
   "total_records": 31021,
   "dataset_provenance": {
-    "source_counts": {
+    "raw_source_column_counts": {
       "kaggle_real": 31021
+    },
+    "verified_provenance_counts": {
+      "assumed_normal_unlabeled_historical": 26198,
+      "synthetic_anomaly_injection": 4823
     },
     "anomaly_counts": {
       "none": 26198,
@@ -17,8 +22,9 @@
       "vendor_collusion": 1551,
       "repeated_winner": 1101
     },
-    "real_clean_records": 26198,
-    "synthetic_anomaly_records": 4823
+    "assumed_normal_unlabeled_records": 26198,
+    "synthetic_anomaly_records": 4823,
+    "provenance_note": "Public GeBIZ records without anomaly flags are labeled assumed_normal_unlabeled (not ground-truth audited normal). Synthetic anomalies are tracked separately."
   },
   "split": {
     "train": 21723,
@@ -37,103 +43,248 @@
     "min_ratio",
     "bid_tightness",
     "win_rate_dept",
-    "repeated_winner_flag"
+    "repeated_winner_flag",
+    "historical_concentration",
+    "bid_rotation_frequency"
+  ],
+  "relational_features": [
+    "co_bidding_frequency",
+    "jaccard_similarity",
+    "community_density",
+    "vendor_relationship_evidence"
   ],
   "feature_importance_xgb": {
-    "repeated_winner_flag": 0.591712,
-    "bid_tightness": 0.224522,
-    "win_rate_dept": 0.094539,
-    "price_spread_ratio": 0.068736,
-    "min_ratio": 0.009201,
-    "bid_count_norm": 0.007111,
-    "price_anomaly_zscore": 0.004179
+    "historical_concentration": 0.380536,
+    "bid_tightness": 0.254292,
+    "repeated_winner_flag": 0.153983,
+    "price_spread_ratio": 0.13105,
+    "win_rate_dept": 0.048081,
+    "min_ratio": 0.011414,
+    "bid_count_norm": 0.009925,
+    "bid_rotation_frequency": 0.00609,
+    "price_anomaly_zscore": 0.004629
   },
   "shap_mean_abs": {
-    "bid_tightness": 0.66368,
-    "repeated_winner_flag": 0.38539,
-    "price_spread_ratio": 0.19651,
-    "win_rate_dept": 0.14031,
-    "min_ratio": 0.06953,
-    "bid_count_norm": 0.03827,
-    "price_anomaly_zscore": 0.00949
+    "bid_tightness": 0.64778,
+    "historical_concentration": 0.38442,
+    "price_spread_ratio": 0.25925,
+    "win_rate_dept": 0.11622,
+    "repeated_winner_flag": 0.0692,
+    "min_ratio": 0.06345,
+    "bid_count_norm": 0.03615,
+    "bid_rotation_frequency": 0.00783,
+    "price_anomaly_zscore": 0.00636
   },
+  "shap_scope": "base_xgb_award_model_log_odds_only",
   "ablation_study": {
     "price_anomaly_zscore": {
-      "roc_auc": 0.8186,
-      "pr_auc": 0.7115
+      "roc_auc": 0.8244,
+      "pr_auc": 0.7166
     },
     "price_spread_ratio": {
-      "roc_auc": 0.8226,
-      "pr_auc": 0.714
+      "roc_auc": 0.8259,
+      "pr_auc": 0.7165
     },
     "bid_count_norm": {
-      "roc_auc": 0.8131,
-      "pr_auc": 0.712
+      "roc_auc": 0.8182,
+      "pr_auc": 0.7142
     },
     "min_ratio": {
-      "roc_auc": 0.8174,
-      "pr_auc": 0.7074
+      "roc_auc": 0.8215,
+      "pr_auc": 0.712
     },
     "bid_tightness": {
-      "roc_auc": 0.8186,
-      "pr_auc": 0.6983
+      "roc_auc": 0.8228,
+      "pr_auc": 0.7044
     },
     "win_rate_dept": {
-      "roc_auc": 0.8245,
-      "pr_auc": 0.7181
+      "roc_auc": 0.8249,
+      "pr_auc": 0.7187
     },
     "repeated_winner_flag": {
-      "roc_auc": 0.8211,
-      "pr_auc": 0.7141
+      "roc_auc": 0.825,
+      "pr_auc": 0.7181
+    },
+    "historical_concentration": {
+      "roc_auc": 0.8242,
+      "pr_auc": 0.7177
+    },
+    "bid_rotation_frequency": {
+      "roc_auc": 0.8217,
+      "pr_auc": 0.7166
     }
   },
   "ablation_auc_without_feature": {
-    "price_anomaly_zscore": 0.8186,
-    "price_spread_ratio": 0.8226,
-    "bid_count_norm": 0.8131,
-    "min_ratio": 0.8174,
-    "bid_tightness": 0.8186,
-    "win_rate_dept": 0.8245,
-    "repeated_winner_flag": 0.8211
+    "price_anomaly_zscore": 0.8244,
+    "price_spread_ratio": 0.8259,
+    "bid_count_norm": 0.8182,
+    "min_ratio": 0.8215,
+    "bid_tightness": 0.8228,
+    "win_rate_dept": 0.8249,
+    "repeated_winner_flag": 0.825,
+    "historical_concentration": 0.8242,
+    "bid_rotation_frequency": 0.8217
   },
   "calibration": {
     "method": "isotonic",
-    "validation_brier_score": 0.0492,
-    "test_brier_before_calibration": 0.0908,
+    "validation_metrics": {
+      "brier_score": 0.049,
+      "log_loss": 0.1981,
+      "ece": 0.0,
+      "mce": 0.0,
+      "reliability_bins": [
+        {
+          "bin": "0.0-0.1",
+          "count": 4287,
+          "mean_predicted": 0.0553,
+          "fraction_positive": 0.0553
+        },
+        {
+          "bin": "0.1-0.2",
+          "count": 41,
+          "mean_predicted": 0.1463,
+          "fraction_positive": 0.1463
+        },
+        {
+          "bin": "0.9-1.0",
+          "count": 335,
+          "mean_predicted": 0.997,
+          "fraction_positive": 0.997
+        }
+      ]
+    },
+    "test_before_calibration": {
+      "brier_score": 0.0833,
+      "log_loss": 0.3222,
+      "ece": 0.1769,
+      "mce": 0.2569,
+      "reliability_bins": [
+        {
+          "bin": "0.1-0.2",
+          "count": 481,
+          "mean_predicted": 0.1894,
+          "fraction_positive": 0.0437
+        },
+        {
+          "bin": "0.2-0.3",
+          "count": 3049,
+          "mean_predicted": 0.2281,
+          "fraction_positive": 0.0525
+        },
+        {
+          "bin": "0.3-0.4",
+          "count": 755,
+          "mean_predicted": 0.343,
+          "fraction_positive": 0.0861
+        },
+        {
+          "bin": "0.8-0.9",
+          "count": 21,
+          "mean_predicted": 0.8581,
+          "fraction_positive": 1.0
+        },
+        {
+          "bin": "0.9-1.0",
+          "count": 329,
+          "mean_predicted": 0.9471,
+          "fraction_positive": 1.0
+        }
+      ]
+    },
+    "test_after_calibration": {
+      "brier_score": 0.0499,
+      "log_loss": 0.2043,
+      "ece": 0.0032,
+      "mce": 0.1463,
+      "reliability_bins": [
+        {
+          "bin": "0.0-0.1",
+          "count": 4268,
+          "mean_predicted": 0.0551,
+          "fraction_positive": 0.0576
+        },
+        {
+          "bin": "0.1-0.2",
+          "count": 17,
+          "mean_predicted": 0.1463,
+          "fraction_positive": 0.0
+        },
+        {
+          "bin": "0.9-1.0",
+          "count": 350,
+          "mean_predicted": 0.9959,
+          "fraction_positive": 1.0
+        }
+      ]
+    },
+    "validation_brier_score": 0.049,
+    "test_brier_before_calibration": 0.0833,
     "test_brier_after_calibration": 0.0499,
-    "test_log_loss_before": 0.3429,
-    "test_log_loss_after": 0.2017
+    "test_log_loss_before": 0.3222,
+    "test_log_loss_after": 0.2043,
+    "test_ece_before": 0.1769,
+    "test_ece_after": 0.0032
+  },
+  "threshold_analysis": {
+    "default_threshold": 0.5,
+    "val_f1_optimal_threshold": 0.15,
+    "val_f1_at_optimal": 0.7325,
+    "val_youden_threshold": 0.09,
+    "val_youden_j": 0.5804
   },
   "metrics": {
     "xgboost": {
+      "threshold": 0.5,
       "accuracy": 0.9469,
       "precision": 1.0,
       "recall": 0.5872,
       "f1_score": 0.74,
-      "roc_auc": 0.8253,
-      "pr_auc": 0.6912,
+      "roc_auc": 0.8243,
+      "pr_auc": 0.6884,
       "brier_score": 0.0499,
-      "log_loss": 0.2017,
+      "log_loss": 0.2043,
+      "ece": 0.0032,
       "confusion_matrix": {
         "TN": 4039,
         "FP": 0,
         "FN": 246,
         "TP": 350
       },
-      "cv_auc_mean": 0.8754,
-      "cv_auc_std": 0.0129,
-      "cv_f1_mean": 0.8129,
-      "cv_f1_std": 0.018
+      "cv_auc_mean": 0.8715,
+      "cv_auc_std": 0.0265,
+      "cv_pr_auc_mean": 0.8023,
+      "cv_f1_mean": 0.8023,
+      "cv_f1_std": 0.0415
     },
-    "xgboost_uncalibrated": {
+    "xgboost_val_tuned_threshold": {
+      "threshold": 0.15,
       "accuracy": 0.9469,
       "precision": 1.0,
       "recall": 0.5872,
       "f1_score": 0.74,
-      "roc_auc": 0.8295,
-      "pr_auc": 0.7098,
-      "brier_score": 0.0908,
-      "log_loss": 0.3429,
+      "roc_auc": 0.8243,
+      "pr_auc": 0.6884,
+      "brier_score": 0.0499,
+      "log_loss": 0.2043,
+      "ece": 0.0032,
+      "confusion_matrix": {
+        "TN": 4039,
+        "FP": 0,
+        "FN": 246,
+        "TP": 350
+      }
+    },
+    "xgboost_uncalibrated": {
+      "threshold": 0.5,
+      "accuracy": 0.9469,
+      "precision": 1.0,
+      "recall": 0.5872,
+      "f1_score": 0.74,
+      "roc_auc": 0.8265,
+      "pr_auc": 0.7008,
+      "brier_score": 0.0833,
+      "log_loss": 0.3222,
+      "ece": 0.1769,
       "confusion_matrix": {
         "TN": 4039,
         "FP": 0,
@@ -142,30 +293,34 @@
       }
     },
     "logistic_regression": {
-      "accuracy": 0.9441,
-      "precision": 1.0,
+      "threshold": 0.5,
+      "accuracy": 0.943,
+      "precision": 0.9854,
       "recall": 0.5654,
-      "f1_score": 0.7224,
-      "roc_auc": 0.7439,
-      "pr_auc": 0.6673,
-      "brier_score": 0.0846,
-      "log_loss": 0.3243,
+      "f1_score": 0.7186,
+      "roc_auc": 0.7426,
+      "pr_auc": 0.6658,
+      "brier_score": 0.0807,
+      "log_loss": 0.3129,
+      "ece": 0.1537,
       "confusion_matrix": {
-        "TN": 4039,
-        "FP": 0,
+        "TN": 4034,
+        "FP": 5,
         "FN": 259,
         "TP": 337
       }
     },
     "random_forest": {
+      "threshold": 0.5,
       "accuracy": 0.9469,
       "precision": 1.0,
       "recall": 0.5872,
       "f1_score": 0.74,
-      "roc_auc": 0.8295,
-      "pr_auc": 0.7163,
-      "brier_score": 0.0765,
-      "log_loss": 0.2994,
+      "roc_auc": 0.8339,
+      "pr_auc": 0.721,
+      "brier_score": 0.0732,
+      "log_loss": 0.2898,
+      "ece": 0.1445,
       "confusion_matrix": {
         "TN": 4039,
         "FP": 0,
@@ -177,21 +332,89 @@
   "per_anomaly_evaluation": {
     "none": {
       "count": 4039,
-      "provenance": "real_clean_records",
-      "false_positive_rate": 0.0
+      "provenance": "assumed_normal_unlabeled",
+      "false_positive_rate_at_0_50": 0.0,
+      "false_positive_rate_at_val_opt": 0.0
     },
     "price_outlier": {
       "count": 355,
       "provenance": "synthetic_anomaly_injection",
-      "recall": 0.9859,
-      "mean_predicted_prob": 0.9798
+      "recall_at_0_50": 0.9859,
+      "recall_at_val_opt": 0.9859,
+      "mean_predicted_prob": 0.9824
     },
     "vendor_collusion": {
       "count": 241,
       "provenance": "synthetic_anomaly_injection",
-      "recall": 0.0,
-      "mean_predicted_prob": 0.0624
+      "recall_at_0_50": 0.0,
+      "recall_at_val_opt": 0.0,
+      "mean_predicted_prob": 0.0602
     }
+  },
+  "full_bid_relational_evaluation": {
+    "available": true,
+    "mode": "unlabeled_operational_observability",
+    "corpus": "postgresql_full_bid_and_vendor_relationships",
+    "total_tenders": 500,
+    "total_bids": 2459,
+    "total_relationships": 84,
+    "features": [
+      "price_anomaly_zscore",
+      "price_spread_ratio",
+      "bid_count_norm",
+      "min_ratio",
+      "bid_tightness",
+      "win_rate_dept",
+      "repeated_winner_flag",
+      "historical_concentration",
+      "bid_rotation_frequency",
+      "co_bidding_frequency",
+      "jaccard_similarity",
+      "community_density",
+      "vendor_relationship_evidence"
+    ],
+    "observable_feature_coverage": {
+      "co_bidding_frequency": {
+        "non_zero_count": 413,
+        "non_zero_pct": 82.6,
+        "mean": 0.328,
+        "max": 1.0
+      },
+      "jaccard_similarity": {
+        "non_zero_count": 413,
+        "non_zero_pct": 82.6,
+        "mean": 0.0864,
+        "max": 1.0
+      },
+      "community_density": {
+        "non_zero_count": 413,
+        "non_zero_pct": 82.6,
+        "mean": 0.4182,
+        "max": 1.0
+      },
+      "vendor_relationship_evidence": {
+        "non_zero_count": 68,
+        "non_zero_pct": 13.6,
+        "mean": 0.1062,
+        "max": 0.98
+      },
+      "historical_concentration": {
+        "non_zero_count": 474,
+        "non_zero_pct": 94.8,
+        "mean": 0.0932,
+        "max": 0.5
+      },
+      "bid_rotation_frequency": {
+        "non_zero_count": 254,
+        "non_zero_pct": 50.8,
+        "mean": 0.0486,
+        "max": 0.2593
+      }
+    },
+    "note": "Operational DB corpus has 0 labeled ground-truth anomalies; supervised classification metrics are omitted to avoid fabricating labels, while observable relational/temporal feature coverage is verified."
+  },
+  "investigation_findings": {
+    "vendor_collusion_zero_recall_award_only": "In the award-only labeled_dataset.csv (derived from GeBIZ), vendor_collusion rows have virtually identical bid-amount, spread, and bid-count distributions to assumed_normal_unlabeled rows (mean max/min ratio 1.24 vs 1.26) and contain no individual bidder lists or corporate relationship edges. Without the legacy target-leaking flag, an award-only classifier cannot observe hidden collusion. Collusion detection requires full-bid co-bidding and VendorRelationship data (evaluated separately in full_bid_relational_evaluation and live hybrid scoring)."
   },
   "best_model": "xgboost",
   "hyperparameters": {
@@ -209,5 +432,5 @@
     "medium": 26,
     "low": 0
   },
-  "inference_note": "Training and live inference share app.services.feature_pipeline. Probabilities are calibrated on the validation split, and local explanations use exact TreeSHAP contributions from the underlying XGBoost booster."
+  "inference_note": "Training and live inference share app.services.feature_pipeline using strictly prior effective_timestamp filtering and WIN_HISTORY_WINDOW=100. Native TreeSHAP explains the base XGBoost ML classifier only, distinct from the final hybrid risk score that adds observed relational, co-bidding, and rigging detectors when full-bid data is present."
 }

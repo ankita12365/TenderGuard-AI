@@ -40,6 +40,17 @@ def db_session() -> Session:
     connection = engine.connect()
     transaction = connection.begin()
     session = TestingSessionLocal(bind=connection)
+    from app.models.user import User
+    from app.core.security import hash_password
+    if session.query(User).count() == 0:
+        session.add(User(
+            email="user@tenderguard.gov",
+            name="TenderGuard Test User",
+            role="admin",
+            password_hash=hash_password("demo123"),
+            is_active=True,
+        ))
+        session.flush()
     try:
         yield session
     finally:

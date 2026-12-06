@@ -265,3 +265,35 @@ class TestModelMetrics:
         assert "v3" in version or "leakage-free" in version.lower(), (
             f"Expected v3.x model, found: {version}. Run scripts/train_models.py."
         )
+
+    def test_chronological_cv_calibration_and_provenance(self):
+        with open(META_PATH) as f:
+            meta = json.load(f)
+        assert meta.get("cv_strategy") == "TimeSeriesSplit_5_fold_chronological"
+        assert "test_ece_after" in meta.get("calibration", {})
+        assert "val_f1_optimal_threshold" in meta.get("threshold_analysis", {})
+        assert meta.get("per_anomaly_evaluation", {}).get("none", {}).get("provenance") == "assumed_normal_unlabeled"
+        assert meta.get("shap_scope") == "base_xgb_award_model_log_odds_only"
+
+
+class TestRelationalAndTemporalFeatures:
+
+    def test_dept_history_concentration_and_rotation(self):
+        from app.services.feature_pipeline import compute_dept_history_metrics
+        wr, hhi, rot = compute_dept_history_metrics([1, 2, 1, 2, 1, 2], current_winner=1)
+        assert wr == 0.5
+        assert 0.49 <= hhi <= 0.51
+        assert rot == 1.0
+
+    def test_relational_features_bounds(self):
+        from app.services.feature_pipeline import compute_relational_features, RELATIONAL_FEATURES
+        rel = compute_relational_features(
+            bidder_ids=[10, 20, 30],
+            prior_bidder_tenders={10: {1, 2, 3}, 20: {1, 2, 3, 4}, 30: {5}},
+            relationships=[{"vendor_a_id": 10, "vendor_b_id": 20, "confidence_score": 0.9}],
+        )
+        assert set(rel.keys()) == set(RELATIONAL_FEATURES)
+        assert rel["co_bidding_frequency"] > 0.0
+        assert rel["jaccard_similarity"] == 0.75
+        assert 0.0 < rel["community_density"] < 1.0
+        assert rel["vendor_relationship_evidence"] == 0.9

@@ -19,10 +19,11 @@ from app.core.database import Base
 
 
 class RiskCategory(str, enum.Enum):
-    LOW      = "low"
-    MEDIUM   = "medium"
-    HIGH     = "high"
-    CRITICAL = "critical"
+    LOW               = "low"
+    MEDIUM            = "medium"
+    HIGH              = "high"
+    CRITICAL          = "critical"
+    INSUFFICIENT_DATA = "insufficient_data"
 
 
 class RiskAssessment(Base):

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { TrendingUp, AlertTriangle, BarChart2, Unlock, RefreshCw, Sparkles, Filter } from "lucide-react";
 import toast from "react-hot-toast";
-import { fetchTenders, batchScore } from "@/services/api";
+import { fetchTenders, batchScore, fetchMarketConcentration } from "@/services/api";
 import type { TenderListItem, RiskCategory } from "@/types";
 import StatusCard from "@/components/StatusCard";
 import RiskBadge from "@/components/RiskBadge";
@@ -33,17 +33,18 @@ function buildDistribution(tenders: TenderListItem[]) {
 }
 
 const STATUS_CHIP: Record<string, string> = {
-  open:      "bg-risk-lowBg text-risk-lowDark",
-  awarded:   "bg-indigo-50 text-indigo-700",
-  closed:    "bg-amber-50 text-amber-700",
+  open: "bg-risk-lowBg text-risk-lowDark",
+  awarded: "bg-indigo-50 text-indigo-700",
+  closed: "bg-amber-50 text-amber-700",
   cancelled: "bg-surface-100 text-surface-500",
 };
 
 export default function Dashboard() {
-  const [tenders,   setTenders]   = useState<TenderListItem[]>([]);
+  const [tenders, setTenders] = useState<TenderListItem[]>([]);
+  const [hhiSegments, setHhiSegments] = useState<any[]>([]);
   const [selectedDept, setSelectedDept] = useState<string>("ALL");
-  const [loading,   setLoading]   = useState(true);
-  const [error,     setError]     = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [reseeding, setReseeding] = useState(false);
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
 
@@ -53,6 +54,7 @@ export default function Dashboard() {
       .then(setTenders)
       .catch(e => setError(e instanceof Error ? e.message : "Failed to load."))
       .finally(() => setLoading(false));
+    fetchMarketConcentration().then(setHhiSegments).catch(() => { });
   };
 
   useEffect(load, []);
@@ -85,8 +87,9 @@ export default function Dashboard() {
 
   if (loading) return <LoadingSpinner message="Loading dashboard…" />;
 
-  const scored   = displayedTenders.filter(t => t.risk_score != null);
+  const scored = displayedTenders.filter(t => t.risk_score != null);
   const highCrit = displayedTenders.filter(t => { const s = (t.risk_score ?? 0) * 100; return s >= 51; });
+  const flaggedContractValue = highCrit.reduce((acc, t) => acc + (t.estimated_value ?? 0), 0);
   const avgScore = scored.length
     ? scored.reduce((s, t) => s + (t.risk_score ?? 0), 0) / scored.length * 100
     : 0;
@@ -162,11 +165,43 @@ export default function Dashboard() {
         animate="visible"
         className="grid grid-cols-2 lg:grid-cols-4 gap-4"
       >
-        <StatusCard title="Total Tenders"   value={displayedTenders.length}   index={0} icon={<BarChart2 size={18} />} subtitle={`${scored.length} scored`} />
-        <StatusCard title="High / Critical" value={highCrit.length}  index={1} icon={<AlertTriangle size={18} />} variant={highCrit.length > 0 ? "danger" : "success"} subtitle={displayedTenders.length > 0 ? `${((highCrit.length / displayedTenders.length) * 100).toFixed(0)}% of filtered` : "0% of filtered"} />
-        <StatusCard title="Avg Risk Score"  value={parseFloat(avgScore.toFixed(1))} index={2} icon={<TrendingUp size={18} />} variant={avgScore >= 51 ? "danger" : avgScore >= 26 ? "warning" : "success"} subtitle="out of 100" />
-        <StatusCard title="Open Tenders"    value={displayedTenders.filter(t => t.status === "open").length} index={3} icon={<Unlock size={18} />} subtitle={`${displayedTenders.filter(t => t.status === "awarded").length} awarded`} />
+        <StatusCard title="Total Tenders" value={displayedTenders.length} index={0} icon={<BarChart2 size={18} />} subtitle={`${scored.length} scored`} />
+        <StatusCard title="High / Critical" value={highCrit.length} index={1} icon={<AlertTriangle size={18} />} variant={highCrit.length > 0 ? "danger" : "success"} subtitle={displayedTenders.length > 0 ? `${((highCrit.length / displayedTenders.length) * 100).toFixed(0)}% of filtered` : "0% of filtered"} />
+        <StatusCard title="Flagged Value (Triage)" value={`$${(flaggedContractValue / 1e6).toFixed(2)}M`} index={2} icon={<TrendingUp size={18} />} variant={flaggedContractValue > 0 ? "warning" : "success"} subtitle="Flagged contract value (not confirmed loss)" />
+        <StatusCard title="Avg Risk Score" value={parseFloat(avgScore.toFixed(1))} index={3} icon={<Unlock size={18} />} variant={avgScore >= 51 ? "danger" : avgScore >= 26 ? "warning" : "success"} subtitle={`${displayedTenders.filter(t => t.status === "open").length} open · ${displayedTenders.filter(t => t.status === "awarded").length} awarded`} />
       </motion.div>
+
+      {/* HHI Market Concentration Segments */}
+      {hhiSegments.length > 0 && (
+        <div className="card-elevated p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-surface-700 dark:text-navy-200">
+                Segment Market Concentration (HHI Analysis)
+              </h3>
+              <p className="text-xs text-surface-400 dark:text-navy-500">
+                Herfindahl-Hirschman Index across comparable department + category procurement segments (&ge; 2500 = highly concentrated)
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            {hhiSegments.slice(0, 6).map((seg) => (
+              <div key={seg.segment} className="p-3 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold truncate text-surface-900 dark:text-white">{seg.segment}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono ${seg.hhi >= 2500 ? "bg-red-500/15 text-red-500" : seg.hhi >= 1500 ? "bg-amber-500/15 text-amber-500" : "bg-emerald-500/15 text-emerald-500"
+                    }`}>
+                    HHI {seg.hhi}
+                  </span>
+                </div>
+                <p className="text-[11px] text-surface-500 dark:text-navy-400 truncate">
+                  Top winner: {seg.top_vendor_name} ({seg.top_vendor_share_pct}% of {seg.total_awards} awards)
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

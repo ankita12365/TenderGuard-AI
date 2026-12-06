@@ -15,8 +15,8 @@ import {
   Shield, Layers, ChevronDown, ChevronUp, ArrowUpDown,
   LayoutGrid, ListFilter, CheckCircle2, SlidersHorizontal, Tag, Filter
 } from "lucide-react";
-import { fetchVendor, fetchVendorRelationships, fetchVendorBids, fetchVendors } from "@/services/api";
-import type { VendorSummary, VendorRelationship, VendorBidOut, RiskCategory } from "@/types";
+import { fetchVendor, fetchVendorRelationships, fetchVendorBids, fetchVendors, fetchVendorTenderSimilarity } from "@/services/api";
+import type { VendorSummary, VendorRelationship, VendorBidOut, RiskCategory, TenderSimilarity } from "@/types";
 import RiskBadge from "@/components/RiskBadge";
 import ErrorBanner from "@/components/ErrorBanner";
 import EmptyState from "@/components/EmptyState";
@@ -69,6 +69,7 @@ function RelationshipNetwork({
 }: {
   selfId: number; selfName: string; relationships: VendorRelationship[];
 }) {
+  const [hoveredEdge, setHoveredEdge] = useState<number | null>(null);
   const SIZE  = 300;
   const CX    = SIZE / 2;
   const CY    = SIZE / 2;
@@ -142,17 +143,27 @@ function RelationshipNetwork({
           const to   = nodeMap.get(e.to);
           if (!from || !to) return null;
           const meta  = REL_META[e.type] ?? { color: "#94A3B8", weight: 1.5 };
+          const isHovered = hoveredEdge === i;
+          const rel = relationships[i];
+          
+          // Calculate midpoint for tooltip
+          const midX = (from.x + to.x) / 2;
+          const midY = (from.y + to.y) / 2;
+          
           return (
             <g key={i}>
               <motion.line
                 x1={from.x} y1={from.y} x2={to.x} y2={to.y}
                 stroke={meta.color}
-                strokeWidth={meta.weight * (0.8 + e.confidence * 1.5)}
-                strokeOpacity={0.6}
+                strokeWidth={meta.weight * (0.8 + e.confidence * 1.5) * (isHovered ? 1.5 : 1)}
+                strokeOpacity={isHovered ? 0.9 : 0.6}
                 strokeDasharray="4 2"
                 initial={{ pathLength: 0, opacity: 0 }}
-                animate={{ pathLength: 1, opacity: 0.6 }}
+                animate={{ pathLength: 1, opacity: isHovered ? 0.9 : 0.6 }}
                 transition={{ delay: 0.15 + i * 0.08, duration: 0.6 }}
+                onMouseEnter={() => setHoveredEdge(i)}
+                onMouseLeave={() => setHoveredEdge(null)}
+                style={{ cursor: 'pointer' }}
               />
               {/* Animated energy orb travelling the edge */}
               <motion.circle
@@ -165,6 +176,77 @@ function RelationshipNetwork({
                 }}
                 transition={{ duration: 2.5, repeat: Infinity, delay: i * 0.35, ease: "easeInOut" }}
               />
+              {/* Hover tooltip with evidence details */}
+              {isHovered && (
+                <g>
+                  <motion.rect
+                    x={midX - 70}
+                    y={midY - 35}
+                    width={140}
+                    height={rel.first_observed && rel.last_observed ? 60 : 45}
+                    rx={8}
+                    fill="#1E1B4B"
+                    stroke={meta.color}
+                    strokeWidth={1.5}
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.2 }}
+                  />
+                  <motion.text
+                    x={midX}
+                    y={midY - 20}
+                    textAnchor="middle"
+                    fontSize={8}
+                    fill={meta.color}
+                    fontFamily="Manrope"
+                    fontWeight="700"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                  >
+                    {meta.label}
+                  </motion.text>
+                  <motion.text
+                    x={midX}
+                    y={midY - 8}
+                    textAnchor="middle"
+                    fontSize={7}
+                    fill="#94A3B8"
+                    fontFamily="JetBrains Mono"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                  >
+                    Confidence: {(e.confidence * 100).toFixed(0)}%
+                  </motion.text>
+                  {rel.first_observed && (
+                    <motion.text
+                      x={midX}
+                      y={midY + 4}
+                      textAnchor="middle"
+                      fontSize={6}
+                      fill="#64748B"
+                      fontFamily="JetBrains Mono"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                    >
+                      First: {new Date(rel.first_observed).toLocaleDateString('en-US', { year: '2-digit', month: 'short' })}
+                    </motion.text>
+                  )}
+                  {rel.last_observed && (
+                    <motion.text
+                      x={midX}
+                      y={midY + 14}
+                      textAnchor="middle"
+                      fontSize={6}
+                      fill="#64748B"
+                      fontFamily="JetBrains Mono"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                    >
+                      Last: {new Date(rel.last_observed).toLocaleDateString('en-US', { year: '2-digit', month: 'short' })}
+                    </motion.text>
+                  )}
+                </g>
+              )}
             </g>
           );
         })}
@@ -243,6 +325,46 @@ function RelationshipNetwork({
           );
         })}
       </div>
+
+      {/* Detailed Evidence List */}
+      <div className="mt-4 pt-4 border-t border-surface-100 dark:border-navy-700/60">
+        <h4 className="text-xs font-bold text-surface-700 dark:text-navy-200 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+          <Shield size={12} className="text-rose-500" />
+          Relationship Evidence Details
+        </h4>
+        <div className="space-y-2 max-h-64 overflow-y-auto scrollbar-thin scrollbar-thumb-navy-700">
+          {relationships.map((rel, idx) => {
+            const meta = REL_META[rel.relationship_type] ?? { label: rel.relationship_type, color: "#94A3B8" };
+            return (
+              <div 
+                key={idx} 
+                className="p-2.5 rounded-lg bg-surface-50 dark:bg-navy-800/40 border border-surface-200 dark:border-navy-700 hover:border-rose-300 dark:hover:border-rose-700/50 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full" style={{ background: meta.color }} />
+                    <span className="text-xs font-semibold text-surface-800 dark:text-navy-100">
+                      {rel.other_vendor_name ?? `Vendor #${rel.vendor_a_id === selfId ? rel.vendor_b_id : rel.vendor_a_id}`}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold text-rose-500">
+                    {(rel.confidence_score * 100).toFixed(0)}%
+                  </span>
+                </div>
+                <p className="text-[11px] text-surface-600 dark:text-navy-300">
+                  <strong style={{ color: meta.color }}>{meta.label}</strong>
+                  {rel.first_observed && rel.last_observed && (
+                    <span className="text-surface-500 dark:text-navy-400 ml-1">
+                      · First detected: {new Date(rel.first_observed).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+                      {rel.first_observed !== rel.last_observed && ` · Last: ${new Date(rel.last_observed).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}`}
+                    </span>
+                  )}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
@@ -260,6 +382,7 @@ export default function VendorProfile() {
   const [vendor,  setVendor]  = useState<VendorSummary | null>(null);
   const [rels,    setRels]    = useState<VendorRelationship[]>([]);
   const [bids,    setBids]    = useState<VendorBidOut[]>([]);
+  const [similarTenders, setSimilarTenders] = useState<TenderSimilarity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState<string | null>(null);
 
@@ -279,8 +402,9 @@ export default function VendorProfile() {
       fetchVendor(vendorId),
       fetchVendorRelationships(vendorId),
       fetchVendorBids(vendorId),
+      fetchVendorTenderSimilarity(vendorId, 0.6, 20).catch(() => []), // Don't fail if similarity endpoint errors
     ])
-      .then(([v, r, b]) => { setVendor(v); setRels(r); setBids(b); })
+      .then(([v, r, b, s]) => { setVendor(v); setRels(r); setBids(b); setSimilarTenders(s); })
       .catch(e => setError(e instanceof Error ? e.message : "Failed to load vendor profile."))
       .finally(() => setLoading(false));
   };
@@ -564,6 +688,122 @@ export default function VendorProfile() {
           </motion.div>
         ))}
       </motion.div>
+
+      {/* HHI Market Concentration Analysis */}
+      {vendor.department_concentration && (
+        <div className="card-elevated p-5 space-y-4 relative z-10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-lg bg-violet-500/10 text-violet-500">
+                <Activity size={15} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-surface-900 dark:text-white">
+                  HHI Market Concentration Analysis
+                </h3>
+                <p className="text-xs text-surface-500 dark:text-navy-400">
+                  Herfindahl-Hirschman Index: Measures vendor's department dominance
+                </p>
+              </div>
+            </div>
+            {vendor.total_awarded_value !== undefined && (
+              <div className="text-right">
+                <p className="text-[10px] uppercase text-surface-400 dark:text-navy-500 font-semibold tracking-wider">Total Flagged Contract Value</p>
+                <p className="text-lg font-black font-mono text-rose-500 dark:text-rose-400">
+                  ${Number(vendor.total_awarded_value).toLocaleString()}
+                </p>
+                <p className="text-[10px] text-surface-500 dark:text-navy-400 mt-0.5">
+                  Across {vendor.wins} won contract{vendor.wins !== 1 ? 's' : ''}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* HHI Score Badge & Interpretation */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-4 rounded-xl bg-gradient-to-br from-violet-50 to-purple-50 dark:from-violet-950/30 dark:to-purple-950/30 border border-violet-200 dark:border-violet-800/40">
+              <p className="text-[10px] uppercase font-bold text-violet-600 dark:text-violet-400 mb-1">HHI Score</p>
+              <p className="text-3xl font-black font-mono text-violet-700 dark:text-violet-300">
+                {vendor.department_concentration.hhi.toFixed(0)}
+              </p>
+              <p className="text-[11px] text-violet-600 dark:text-violet-400 mt-1">
+                {vendor.department_concentration.hhi < 1500 ? "Competitive" : vendor.department_concentration.hhi < 2500 ? "Moderate Concentration" : "High Concentration"}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/30 dark:to-blue-950/30 border border-indigo-200 dark:border-indigo-800/40">
+              <p className="text-[10px] uppercase font-bold text-indigo-600 dark:text-indigo-400 mb-1">Top Department</p>
+              <p className="text-sm font-bold text-indigo-900 dark:text-indigo-100 leading-tight mb-1">
+                {vendor.department_concentration.top_department || "N/A"}
+              </p>
+              <p className="text-xs text-indigo-600 dark:text-indigo-400">
+                <span className="text-xl font-black">{vendor.department_concentration.top_department_share_pct}%</span> market share
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border border-emerald-200 dark:border-emerald-800/40">
+              <p className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 mb-1">Win Rate</p>
+              <p className="text-3xl font-black font-mono text-emerald-700 dark:text-emerald-300">
+                {winPct}%
+              </p>
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">
+                {vendor.wins} wins / {vendor.total_bids} bids
+              </p>
+            </div>
+          </div>
+
+          {/* Department Breakdown */}
+          {vendor.department_concentration.departments.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h4 className="text-xs font-bold text-surface-700 dark:text-navy-200 uppercase tracking-wider">
+                  Department-Wise Bidding Activity
+                </h4>
+                <span className="text-[10px] text-surface-500 dark:text-navy-400 font-mono">
+                  {vendor.department_concentration.departments.length} department{vendor.department_concentration.departments.length !== 1 ? 's' : ''}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                {vendor.department_concentration.departments.map((d) => {
+                  const winRate = d.bids > 0 ? ((d.wins / d.bids) * 100).toFixed(1) : "0.0";
+                  return (
+                    <div key={d.department} className="p-3 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700 space-y-2 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold text-surface-800 dark:text-navy-100 leading-tight">{d.department}</span>
+                        <span className="font-mono text-indigo-500 font-bold whitespace-nowrap">{d.share_pct}%</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-surface-200 dark:bg-navy-700 overflow-hidden">
+                        <div 
+                          className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-full transition-all" 
+                          style={{ width: `${Math.min(100, d.share_pct)}%` }} 
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-surface-500 dark:text-navy-400">
+                          {d.bids} bid{d.bids !== 1 ? 's' : ''} · {d.wins} win{d.wins !== 1 ? 's' : ''}
+                        </span>
+                        <span className={`font-mono font-bold ${parseFloat(winRate) > 50 ? 'text-amber-500' : 'text-emerald-500'}`}>
+                          {winRate}%
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* HHI Interpretation Guide */}
+          <div className="p-3 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/40">
+            <p className="text-[11px] text-indigo-700 dark:text-indigo-300 leading-relaxed">
+              <strong>HHI Interpretation:</strong> The Herfindahl-Hirschman Index ranges from 0–10,000. 
+              Scores below 1,500 indicate competitive bidding across departments. 
+              Scores between 1,500–2,500 suggest moderate concentration (potential market allocation). 
+              Scores above 2,500 signal high concentration warranting investigation for bid-rigging patterns.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Details + Network 2-column grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 relative z-10">
@@ -963,8 +1203,101 @@ export default function VendorProfile() {
           </motion.div>
         </div>
 
-        {/* Right column: Collusion Network + List */}
+        {/* Right column: Tender Similarity + Collusion Network + List */}
         <div className="space-y-6">
+          {/* Tender Document Similarity Detection */}
+          {similarTenders.length > 0 && (
+            <motion.div variants={fadeUp} initial="hidden" animate="visible" className="card-elevated p-5 backdrop-blur-md">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500">
+                    <FileText size={15} />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-bold text-surface-700 dark:text-navy-200 uppercase tracking-wider">
+                      Tender Document Similarity
+                    </h3>
+                    <p className="text-[11px] text-surface-500 dark:text-navy-400">
+                      TF-IDF cosine similarity analysis
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                  {similarTenders.length} similar {similarTenders.length === 1 ? 'pair' : 'pairs'}
+                </span>
+              </div>
+
+              <div className="space-y-2.5 max-h-80 overflow-y-auto scrollbar-thin scrollbar-thumb-navy-700">
+                {similarTenders.map((sim, idx) => (
+                  <motion.div
+                    key={idx}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: idx * 0.05 }}
+                    className={`p-3 rounded-xl border ${
+                      sim.is_duplicate_suspect 
+                        ? 'border-rose-300 dark:border-rose-800/60 bg-rose-50/50 dark:bg-rose-950/20' 
+                        : 'border-amber-200 dark:border-amber-800/40 bg-amber-50/30 dark:bg-amber-950/10'
+                    } hover:shadow-md transition-all`}
+                  >
+                    <div className="flex items-start justify-between gap-3 mb-2">
+                      <div className="flex-1 min-w-0">
+                        <Link
+                          to={`/tenders/${sim.tender_id}`}
+                          className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline line-clamp-2"
+                        >
+                          {sim.tender_title}
+                        </Link>
+                        {sim.department && (
+                          <p className="text-[10px] text-surface-500 dark:text-navy-400 mt-0.5">
+                            {sim.department}
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <div className={`text-sm font-black font-mono ${
+                          sim.is_duplicate_suspect ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'
+                        }`}>
+                          {(sim.similarity_score * 100).toFixed(1)}%
+                        </div>
+                        <p className="text-[9px] text-surface-400 uppercase">similarity</p>
+                      </div>
+                    </div>
+                    
+                    {sim.is_duplicate_suspect && (
+                      <div className="flex items-center gap-1.5 mb-2">
+                        <AlertTriangle size={11} className="text-rose-500" />
+                        <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase">
+                          Potential Duplicate
+                        </span>
+                      </div>
+                    )}
+                    
+                    {sim.common_terms.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {sim.common_terms.slice(0, 5).map((term, i) => (
+                          <span
+                            key={i}
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-surface-100 dark:bg-navy-800 text-surface-600 dark:text-navy-300 font-mono"
+                          >
+                            {term}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </motion.div>
+                ))}
+              </div>
+
+              <div className="mt-3 pt-3 border-t border-surface-100 dark:border-navy-700/60">
+                <p className="text-[11px] text-surface-500 dark:text-navy-400 leading-relaxed">
+                  <strong>Note:</strong> High similarity scores (≥85%) may indicate duplicate tenders, 
+                  copy-paste specifications, or coordinated bidding patterns requiring investigation.
+                </p>
+              </div>
+            </motion.div>
+          )}
+
           <motion.div variants={fadeUp} initial="hidden" animate="visible">
             <RelationshipNetwork selfId={vendorId} selfName={vendor.name} relationships={rels} />
           </motion.div>

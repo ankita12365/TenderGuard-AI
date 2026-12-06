@@ -8,7 +8,7 @@ import type {
   IngestHistoryItem, IngestStatsResponse, IngestPreviewResponse,
   PdfPreviewResponse, QuarantineRecord,
   AnalyticsSummary, TrendsResponse, VendorLeaderboardEntry, SimilarCase,
-  VendorSummary, VendorRelationship, VendorBidOut,
+  VendorSummary, VendorRelationship, VendorBidOut, TenderSimilarity,
   ReviewQueueItem, NoteEntry,
   CollusionNetworkResponse, CollusionExploreResponse, EmergingCartel,
   CounterfactualResponse, WhatIfRecalculation,
@@ -140,6 +140,15 @@ export const fetchVendorRelationships = (id: number): Promise<VendorRelationship
 export const fetchVendorBids = (id: number): Promise<VendorBidOut[]> =>
   client.get<VendorBidOut[]>(`/vendors/${id}/bids`).then(r => r.data).catch(apiError);
 
+export const fetchVendorTenderSimilarity = (
+  id: number, 
+  minSimilarity = 0.6, 
+  limit = 20
+): Promise<TenderSimilarity[]> =>
+  client.get<TenderSimilarity[]>(`/vendors/${id}/tender-similarity`, {
+    params: { min_similarity: minSimilarity, limit }
+  }).then(r => r.data).catch(apiError);
+
 // ─── Risk Assessment & Counterfactual ─────────────────────────────────────────
 export const fetchTenderRisk = (tenderId: number): Promise<RiskAssessment> =>
   client.get<RiskAssessment>(`/tenders/${tenderId}/risk`).then(r => r.data).catch(apiError);
@@ -161,6 +170,9 @@ export const simulateWhatIfRecalculation = (
 
 export const fetchModelMetadata = (): Promise<ModelMetadata> =>
   client.get<ModelMetadata>("/score/model-metadata").then(r => r.data).catch(apiError);
+
+export const fetchScenarioValidation = (refresh = false): Promise<any> =>
+  client.get("/score/scenario-validation", { params: refresh ? { refresh: true } : {} }).then(r => r.data).catch(apiError);
 
 // ─── Collusion Network & Graph Exploration ────────────────────────────────────
 export const fetchCollusionGraph = (
@@ -279,6 +291,12 @@ export const fetchVendorLeaderboard = (department?: string): Promise<VendorLeade
 
 export const fetchSimilarCases = (tenderId: number, limit = 3): Promise<SimilarCase[]> =>
   client.get<SimilarCase[]>(`/analytics/similar-cases/${tenderId}`, { params: { limit } }).then(r => r.data).catch(apiError);
+
+export const fetchMarketConcentration = (): Promise<any[]> =>
+  client.get("/analytics/market-concentration").then(r => r.data).catch(apiError);
+
+export const fetchTenderDocumentSimilarity = (tenderId: number): Promise<any> =>
+  client.get(`/tenders/${tenderId}/document-similarity`).then(r => r.data).catch(apiError);
 
 // ─── Data Import Centre & Quarantine ──────────────────────────────────────────
 export const previewUpload = (file: File, sheet: IngestSheetType = "tenders"): Promise<IngestPreviewResponse> => {

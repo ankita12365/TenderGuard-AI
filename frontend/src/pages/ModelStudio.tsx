@@ -7,7 +7,7 @@ import { Cpu, CheckCircle2, Sliders, BarChart3, Scale, Info, RefreshCw } from "l
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell,
 } from "recharts";
-import { fetchModelMetadata, simulateWhatIfRecalculation } from "@/services/api";
+import { fetchModelMetadata, fetchScenarioValidation, simulateWhatIfRecalculation } from "@/services/api";
 import type { WhatIfRecalculation } from "@/types";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import ErrorBanner from "@/components/ErrorBanner";
@@ -16,6 +16,7 @@ const BAR_COLORS = ["#6366f1", "#8b5cf6", "#ec4899", "#f59e0b", "#10b981", "#06b
 
 export default function ModelStudio() {
   const [meta, setMeta] = useState<any>(null);
+  const [scenarioReport, setScenarioReport] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,8 +39,12 @@ export default function ModelStudio() {
     try {
       setLoading(true);
       setError(null);
-      const data = await fetchModelMetadata();
+      const [data, scRep] = await Promise.all([
+        fetchModelMetadata(),
+        fetchScenarioValidation().catch(() => null),
+      ]);
       setMeta(data);
+      setScenarioReport(scRep);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load model metadata");
     } finally {
@@ -185,9 +190,22 @@ export default function ModelStudio() {
 
           {cal.method && (
             <p className="text-xs text-surface-500 dark:text-navy-400">
-              Validation Calibration ({cal.method}): Test Brier Score improved from{" "}
-              <span className="font-mono font-semibold">{cal.test_brier_before_calibration}</span> to{" "}
-              <span className="font-mono font-semibold text-emerald-500">{cal.test_brier_after_calibration}</span>.
+              Validation Calibration ({cal.method}): Test Brier improved{" "}
+              <span className="font-mono font-semibold">{cal.test_brier_before_calibration}</span> →{" "}
+              <span className="font-mono font-semibold text-emerald-500">{cal.test_brier_after_calibration}</span>
+              {cal.test_ece_after !== undefined && (
+                <>
+                  {" "}· ECE{" "}
+                  <span className="font-mono font-semibold">{cal.test_ece_before}</span> →{" "}
+                  <span className="font-mono font-semibold text-emerald-500">{cal.test_ece_after}</span>
+                </>
+              )}
+              {meta.threshold_analysis?.val_f1_optimal_threshold !== undefined && (
+                <>
+                  {" "}· Val F1-optimal threshold:{" "}
+                  <span className="font-mono font-semibold">{meta.threshold_analysis.val_f1_optimal_threshold}</span>
+                </>
+              )}
             </p>
           )}
         </div>
@@ -269,6 +287,57 @@ export default function ModelStudio() {
           </div>
         </div>
       </div>
+
+      {/* Scenario Validation (10 Demo Workbooks) */}
+      {scenarioReport && Array.isArray(scenarioReport.scenarios) && (
+        <div className="card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 size={18} className="text-emerald-500" />
+              <h2 className="text-base font-bold text-surface-900 dark:text-white">
+                Demo Scenario Validation ({scenarioReport.passed_scenarios}/{scenarioReport.total_scenarios} Passed)
+              </h2>
+            </div>
+            <span className="text-xs font-mono text-surface-500">
+              Isolated DB Ingest + Live Scoring · Generated {scenarioReport.generated_at ? new Date(scenarioReport.generated_at).toLocaleString() : "recently"}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-surface-200 dark:border-navy-700 text-left text-surface-500">
+                  <th className="py-2 pr-3">Scenario Workbook</th>
+                  <th className="py-2 px-2">Status</th>
+                  <th className="py-2 px-2">Expected Risk</th>
+                  <th className="py-2 px-2">Actual Risk</th>
+                  <th className="py-2 px-2">Score</th>
+                  <th className="py-2 pl-2">Expected vs Actual Signals</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-navy-800">
+                {scenarioReport.scenarios.map((s: any) => (
+                  <tr key={s.file}>
+                    <td className="py-2 pr-3 font-mono font-semibold text-surface-900 dark:text-white">{s.file}</td>
+                    <td className="py-2 px-2">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${s.passed ? "bg-emerald-500/15 text-emerald-500" : "bg-red-500/15 text-red-500"}`}>
+                        {s.passed ? "PASS" : "FAIL"}
+                      </span>
+                    </td>
+                    <td className="py-2 px-2 font-mono">{s.expected_risk}</td>
+                    <td className="py-2 px-2 font-mono font-semibold">{s.actual_risk}</td>
+                    <td className="py-2 px-2 font-mono">{s.composite_score !== undefined && s.composite_score !== null ? Number(s.composite_score).toFixed(1) : "—"}</td>
+                    <td className="py-2 pl-2 text-surface-600 dark:text-navy-300">
+                      <span className="font-mono">{(s.expected_signals || []).join(", ") || "none"}</span>
+                      {" → "}
+                      <span className="font-mono text-indigo-500">{(s.actual_signals || []).join(", ") || "none"}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Live Backend What-If Sandbox */}
       <div className="card p-6 space-y-4">

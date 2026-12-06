@@ -103,19 +103,13 @@ class PriceAnomalyDetector:
         self,
         tender_bids: list[dict[str, Any]],
         historical_bids: list[dict[str, Any]],
+        estimated_value: Optional[float] = None,
     ) -> tuple[float, dict[str, Any]]:
         """
         Compute a 0-100 price-anomaly sub-score for a single tender.
 
-        Parameters
-        ----------
-        tender_bids : list of BidDict for the tender being scored
-        historical_bids : list of BidDict for ALL bids in the same category
-                          (including tender_bids themselves)
-
-        Returns
-        -------
-        (sub_score, detail_dict)
+        Uses historical category winning bids (IsolationForest / z-score) when >= 2
+        historical bids exist, and/or deviation from `estimated_value` when available.
         """
         if not tender_bids:
             return 0.0, {"method": "no_bids", "score": 0.0}
@@ -125,9 +119,27 @@ class PriceAnomalyDetector:
         if not target_amounts:
             return 0.0, {"method": "no_amounts", "score": 0.0}
 
+        est_score = 0.0
+        est_dev = 0.0
+        has_est = estimated_value is not None and float(estimated_value) > 0
+        if has_est:
+            est = float(estimated_value)
+            est_dev = max(abs(a - est) / est for a in target_amounts)
+            if est_dev <= 0.25:
+                est_score = (est_dev / 0.25) * 20.0
+            else:
+                est_score = min(20.0 + ((est_dev - 0.25) / 0.75) * 80.0, 100.0)
+
         pop_amounts = [float(b["bid_amount"]) for b in historical_bids
                        if b.get("bid_amount") is not None]
         if len(pop_amounts) < 2:
+            if has_est:
+                return round(est_score, 2), {
+                    "method": "estimated_value_deviation",
+                    "estimated_value": float(estimated_value),
+                    "max_relative_deviation": round(est_dev, 4),
+                    "score": round(est_score, 2),
+                }
             return 0.0, {"method": "insufficient_data", "score": 0.0}
 
         # ── IsolationForest path ─────────────────────────────────────────
@@ -146,21 +158,25 @@ class PriceAnomalyDetector:
             # Invert: outlier → high value.  Clamp to [-0.5, 0.5] then scale.
             worst_raw = float(min(raw_scores))          # most-negative = worst outlier
             # Map [-0.5, 0] → [100, 0], clamp outside that range
-            sub_score = float(np.clip(-worst_raw / 0.5 * 100, 0.0, 100.0))
+            if_score = float(np.clip(-worst_raw / 0.5 * 100, 0.0, 100.0))
+            sub_score = max(if_score, est_score)
 
-            return sub_score, {
+            return round(sub_score, 2), {
                 "method":       "isolation_forest",
                 "n_population": len(pop_amounts),
                 "n_target_bids": len(target_amounts),
                 "worst_decision_value": round(worst_raw, 4),
+                "estimated_value_deviation": round(est_dev, 4) if has_est else None,
                 "score":        round(sub_score, 2),
             }
 
         # ── z-score fallback ─────────────────────────────────────────────
-        sub_score = self._zscore_fallback(target_amounts, pop_amounts)
-        return sub_score, {
+        z_score = self._zscore_fallback(target_amounts, pop_amounts)
+        sub_score = max(z_score, est_score)
+        return round(sub_score, 2), {
             "method":       "zscore_fallback",
             "n_population": len(pop_amounts),
+            "estimated_value_deviation": round(est_dev, 4) if has_est else None,
             "score":        round(sub_score, 2),
         }
 

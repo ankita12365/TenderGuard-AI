@@ -31027,7 +31027,7 @@
     31020
   ],
   "seed": 42,
-  "split_type": "chronological_date_grouped",
+  "split_type": "chronological_effective_timestamp_grouped",
   "train_count": 21723,
   "val_count": 4663,
   "test_count": 4635

@@ -9,7 +9,7 @@ import toast from "react-hot-toast";
 import {
   fetchTender, fetchTenderRisk, scoreTender, buildLocalExplanation,
   fetchNotes, appendNote, fetchTenderCounterfactual, simulateWhatIfRecalculation,
-  downloadTenderPdfReport, fetchTenders
+  downloadTenderPdfReport, fetchTenders, fetchTenderDocumentSimilarity
 } from "@/services/api";
 import type {
   TenderRead, RiskAssessment, ExplanationResult, RiskCategory, NoteEntry,
@@ -35,64 +35,64 @@ function riskFromScore(s?: number): RiskCategory {
 }
 
 const CAT_LABELS: Record<string, string> = {
-  construction:"Construction", it_services:"IT Services", consulting:"Consulting",
-  supplies:"Supplies", healthcare:"Healthcare", infrastructure:"Infrastructure",
-  education:"Education", defence:"Defence", other:"Other",
+  construction: "Construction", it_services: "IT Services", consulting: "Consulting",
+  supplies: "Supplies", healthcare: "Healthcare", infrastructure: "Infrastructure",
+  education: "Education", defence: "Defence", other: "Other",
 };
 
 const STATUS_CHIP: Record<string, string> = {
-  open:      "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40",
-  awarded:   "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/40",
-  closed:    "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40",
+  open: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40",
+  awarded: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/40",
+  closed: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40",
   cancelled: "bg-surface-100 text-surface-500 dark:bg-navy-800 dark:text-navy-400 border border-surface-200 dark:border-navy-700",
 };
 
 // ── Static "How it works" examples ────────────────────────────────────────────
 
 const PRICE_EXAMPLE: WorkedExample = {
-  title:     "Price Anomaly Detector",
+  title: "Price Anomaly Detector",
   mechanism: "Isolation Forest scores each bid amount relative to the population of all bids in the same tender category. Negative decision values indicate outliers.",
-  formula:   "sub_score = clip(−decision_value / 0.5 × 100, 0, 100)",
-  example:   "Category: Construction · median bid ≈ USD 4.2M · this bid: USD 690K (6.1× below median) → IsolationForest decision: −0.31 → score 62/100.",
+  formula: "sub_score = clip(−decision_value / 0.5 × 100, 0, 100)",
+  example: "Category: Construction · median bid ≈ USD 4.2M · this bid: USD 690K (6.1× below median) → IsolationForest decision: −0.31 → score 62/100.",
 };
 const WINNER_EXAMPLE: WorkedExample = {
-  title:     "Repeated Winner Detector",
+  title: "Repeated Winner Detector",
   mechanism: "Computes the winning vendor's win rate within the same department over the last 50 awarded tenders. Score = win_rate^0.6 × 100.",
-  formula:   "sub_score = min(win_rate ^ 0.6 × 100, 100)",
-  example:   "Vendor won 9 of 14 Ministry of Infrastructure tenders (64%) → score 83/100.",
+  formula: "sub_score = min(win_rate ^ 0.6 × 100, 100)",
+  example: "Vendor won 9 of 14 Ministry of Infrastructure tenders (64%) → score 83/100.",
 };
 const RELATION_EXAMPLE: WorkedExample = {
-  title:     "Vendor Relationship Detector",
+  title: "Vendor Relationship Detector",
   mechanism: "Checks every bidder pair against VendorRelationship records. Each connected pair adds confidence × type_weight to the score (capped at 100).",
-  formula:   "sub_score = min(Σ confidence × weight, 100)  · weights: bank=35, director=30, address=25, cobid=20",
-  example:   "Vendors A and B share director 'R. Mehta' (conf 0.9 → 27 pts) and address (conf 0.85 → 21 pts) → score 48/100.",
+  formula: "sub_score = min(Σ confidence × weight, 100)  · weights: bank=35, director=30, address=25, cobid=20",
+  example: "Vendors A and B share director 'R. Mehta' (conf 0.9 → 27 pts) and address (conf 0.85 → 21 pts) → score 48/100.",
 };
 const ROTATION_EXAMPLE: WorkedExample = {
-  title:     "Bid Rotation Detector",
+  title: "Bid Rotation Detector",
   mechanism: "Analyzes the historical sequence of winners among the current bidders for predictable patterns. Uses Markov chains and cyclical detection.",
-  formula:   "sub_score = (markov_entropy_drop × 0.4 + cycle_predictability × 0.6) × 100",
-  example:   "Bidders A, B, C have won in sequence A→B→C→A→B. The sequence has zero entropy (highly predictable) → score 95/100.",
+  formula: "sub_score = (markov_entropy_drop × 0.4 + cycle_predictability × 0.6) × 100",
+  example: "Bidders A, B, C have won in sequence A→B→C→A→B. The sequence has zero entropy (highly predictable) → score 95/100.",
 };
 const COVER_EXAMPLE: WorkedExample = {
-  title:     "Cover Bidding Detector",
+  title: "Cover Bidding Detector",
   mechanism: "Detects losing bids that are clustered just slightly above the winning bid, creating a false impression of competition.",
-  formula:   "sub_score = (1 - (margin_above_winner - 0.004) / (0.06 - 0.004)) × 100",
-  example:   "Winner bid 1M. Losers bid 1.01M (+1%) and 1.02M (+2%). Margin is very tight (within 0.4%–6% threshold) → score 88/100.",
+  formula: "sub_score = (1 - (margin_above_winner - 0.004) / (0.06 - 0.004)) × 100",
+  example: "Winner bid 1M. Losers bid 1.01M (+1%) and 1.02M (+2%). Margin is very tight (within 0.4%–6% threshold) → score 88/100.",
 };
 const COMPLEMENTARY_EXAMPLE: WorkedExample = {
-  title:     "Complementary Bidding Detector",
+  title: "Complementary Bidding Detector",
   mechanism: "Identifies structurally identical bid documents or extremely tight line-item variance across different bidders, indicating shared preparation.",
-  formula:   "sub_score = max(0, 100 - (line_item_variance_cv × 1000))",
-  example:   "Vendors submitted bids with line items varying by less than 0.1% coefficient of variation (CV) → score 92/100.",
+  formula: "sub_score = max(0, 100 - (line_item_variance_cv × 1000))",
+  example: "Vendors submitted bids with line items varying by less than 0.1% coefficient of variation (CV) → score 92/100.",
 };
 
 // ── Case notes component ──────────────────────────────────────────────────────
 
 function CaseNotes({ tenderId }: { tenderId: number }) {
-  const [notes,    setNotes]    = useState<NoteEntry[]>([]);
-  const [text,     setText]     = useState("");
-  const [posting,  setPosting]  = useState(false);
-  const [loading,  setLoading]  = useState(true);
+  const [notes, setNotes] = useState<NoteEntry[]>([]);
+  const [text, setText] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [loading, setLoading] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -155,7 +155,7 @@ function CaseNotes({ tenderId }: { tenderId: number }) {
                   <span className="font-bold text-indigo-600 dark:text-indigo-400">@{n.author}</span>
                   &middot;
                   <span>{new Date(n.created_at).toLocaleString("en-GB", {
-                    day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit",
+                    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
                   })}</span>
                 </p>
               </motion.div>
@@ -195,26 +195,26 @@ function CaseNotes({ tenderId }: { tenderId: number }) {
 
 export default function TenderDetail() {
   const navigate = useNavigate();
-  const { id }   = useParams<{ id: string }>();
+  const { id } = useParams<{ id: string }>();
   const tenderId = parseInt(id ?? "0");
 
   const [allTenders, setAllTenders] = useState<TenderListItem[]>([]);
   const [selectedDept, setSelectedDept] = useState<string>("ALL");
 
-  const [tender,  setTender]  = useState<TenderRead | null>(null);
-  const [ra,      setRa]      = useState<RiskAssessment | null>(null);
+  const [tender, setTender] = useState<TenderRead | null>(null);
+  const [ra, setRa] = useState<RiskAssessment | null>(null);
   const [explain, setExplain] = useState<ExplanationResult | null>(null);
-  const [cf,      setCf]      = useState<CounterfactualResponse | null>(null);
+  const [cf, setCf] = useState<CounterfactualResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [scoring, setScoring] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
-  const [error,   setError]   = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   // Load tender list for the dropdown selector
   useEffect(() => {
     fetchTenders(0, 100)
       .then(res => setAllTenders(res))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Unique departments from loaded tenders
@@ -238,6 +238,7 @@ export default function TenderDetail() {
   const [whatIfDays, setWhatIfDays] = useState(14);
   const [whatIfRecalc, setWhatIfRecalc] = useState<WhatIfRecalculation | null>(null);
   const [recalculating, setRecalculating] = useState(false);
+  const [docSim, setDocSim] = useState<{ matches: any[]; near_duplicates_count: number } | null>(null);
 
   const loadData = () => {
     setLoading(true); setError(null);
@@ -253,10 +254,13 @@ export default function TenderDetail() {
             const serverExplain = (r as any).explanation as ExplanationResult | undefined;
             setExplain(serverExplain ?? buildLocalExplanation(r));
           })
-          .catch(() => {});
+          .catch(() => { });
         fetchTenderCounterfactual(tenderId)
           .then(setCf)
-          .catch(() => {});
+          .catch(() => { });
+        fetchTenderDocumentSimilarity(tenderId)
+          .then(setDocSim)
+          .catch(() => { });
       })
       .catch(e => setError(e instanceof Error ? e.message : "Failed to load tender."))
       .finally(() => setLoading(false));
@@ -271,7 +275,7 @@ export default function TenderDetail() {
         setRa(r);
         const serverExplain = (r as any).explanation as ExplanationResult | undefined;
         setExplain(serverExplain ?? buildLocalExplanation(r));
-        fetchTenderCounterfactual(tenderId).then(setCf).catch(() => {});
+        fetchTenderCounterfactual(tenderId).then(setCf).catch(() => { });
         toast.success("Risk assessment completed.");
       })
       .catch(e => toast.error(e instanceof Error ? e.message : "Scoring failed."))
@@ -318,8 +322,8 @@ export default function TenderDetail() {
   if (loading) return <SkeletonLoader preset="detail" />;
   if (!tender) return <ErrorBanner message={error ?? "Tender not found."} />;
 
-  const risk      = riskFromScore(ra?.risk_score ?? tender.risk_score);
-  const raScore   = ra?.risk_score ?? tender.risk_score;
+  const risk = riskFromScore(ra?.risk_score ?? tender.risk_score);
+  const raScore = ra?.risk_score ?? tender.risk_score;
   const composite = (raScore ?? 0) * 100;
 
   return (
@@ -533,9 +537,81 @@ export default function TenderDetail() {
             <motion.div variants={fadeUp} initial="hidden" animate="visible" className="card-elevated backdrop-blur-md space-y-5">
               {(ra as any)?.data_completeness?.insufficient_data && (
                 <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300">
-                  <strong>Insufficient Data Notice:</strong> Completeness {(ra as any).data_completeness.completeness_pct}% ({(ra as any).data_completeness.bid_count} bid(s)). Statistical predictions are withheld until at least 2 bids and core tender metadata are available.
+                  <strong>Insufficient Data (Not Low Risk):</strong> Completeness {(ra as any).data_completeness.completeness_pct}% ({(ra as any).data_completeness.bid_count} bid(s)). Statistical predictions are withheld until at least 2 bids and core tender metadata are available.
                 </div>
               )}
+
+              {(ra?.explanation_json as any)?.risk_dimensions && (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+                  <div className="p-3 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700">
+                    <p className="text-[10px] text-surface-500 uppercase font-semibold">ML Risk</p>
+                    <p className="text-base font-bold font-mono text-indigo-500 mt-0.5">
+                      {(ra?.explanation_json as any).risk_dimensions.ml_risk?.available
+                        ? `${Number((ra?.explanation_json as any).risk_dimensions.ml_risk.score).toFixed(1)}`
+                        : "Unavailable"}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700">
+                    <p className="text-[10px] text-surface-500 uppercase font-semibold">Statistical Risk</p>
+                    <p className="text-base font-bold font-mono text-surface-900 dark:text-white mt-0.5">
+                      {(ra?.explanation_json as any).risk_dimensions.statistical_risk?.available
+                        ? `${Number((ra?.explanation_json as any).risk_dimensions.statistical_risk.score).toFixed(1)}`
+                        : "Unavailable"}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700">
+                    <p className="text-[10px] text-surface-500 uppercase font-semibold">Graph Risk</p>
+                    <p className="text-base font-bold font-mono text-purple-500 mt-0.5">
+                      {(ra?.explanation_json as any).risk_dimensions.graph_risk?.available
+                        ? `${Number((ra?.explanation_json as any).risk_dimensions.graph_risk.score).toFixed(1)}`
+                        : "Unavailable"}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700">
+                    <p className="text-[10px] text-surface-500 uppercase font-semibold">Data Availability</p>
+                    <p className="text-base font-bold font-mono text-surface-900 dark:text-white mt-0.5">
+                      {(ra?.explanation_json as any).risk_dimensions.data_availability?.completeness_pct ?? 0}%
+                    </p>
+                    <p className="text-[10px] text-surface-400">
+                      {(ra?.explanation_json as any).risk_dimensions.data_availability?.available_detectors ?? 0}/{(ra?.explanation_json as any).risk_dimensions.data_availability?.total_detectors ?? 7} detectors
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700">
+                    <p className="text-[10px] text-surface-500 uppercase font-semibold">Final Risk</p>
+                    <p className="text-base font-bold font-mono text-surface-900 dark:text-white mt-0.5">
+                      {(ra?.explanation_json as any).risk_dimensions.final_risk?.reliable
+                        ? `${Number((ra?.explanation_json as any).risk_dimensions.final_risk.score).toFixed(1)}`
+                        : "Insufficient"}
+                    </p>
+                    <p className="text-[10px] uppercase text-surface-400">
+                      {String((ra?.explanation_json as any).risk_dimensions.final_risk?.category ?? "unknown").replace(/_/g, " ")}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {Array.isArray((ra?.explanation_json as any)?.investigation_alerts) &&
+                (ra?.explanation_json as any).investigation_alerts.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[10px] font-bold text-red-500 uppercase tracking-widest">
+                      Independent Evidence-Based Investigation Alerts
+                    </p>
+                    <div className="space-y-2">
+                      {(ra?.explanation_json as any).investigation_alerts.map((al: any) => (
+                        <div key={al.alert_id} className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-surface-900 dark:text-white">{al.title}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-red-500/20 text-red-600 dark:text-red-300">
+                              {al.severity}
+                            </span>
+                          </div>
+                          <p className="text-surface-600 dark:text-navy-300">{al.evidence}</p>
+                          <p className="text-[11px] text-indigo-600 dark:text-indigo-300">Action: {al.recommended_action}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
               <div>
                 <h2 className="text-[11px] font-bold text-surface-400 dark:text-navy-400 uppercase tracking-widest mb-4">
@@ -546,8 +622,18 @@ export default function TenderDetail() {
 
               {(ra?.explanation_json as any)?.shap_local?.available && (
                 <div className="pt-4 border-t border-surface-100 dark:border-navy-700/60 space-y-2">
-                  <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">
-                    Local TreeSHAP Log-Odds Contributions ({(ra?.explanation_json as any).shap_local.method})
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">
+                      Base ML Model TreeSHAP Log-Odds ({(ra?.explanation_json as any).shap_local.method})
+                    </p>
+                    {(ra?.explanation_json as any)?.ml_model_score !== undefined && (
+                      <span className="text-[11px] font-mono text-indigo-500">
+                        ML Score: {Number((ra?.explanation_json as any).ml_model_score).toFixed(1)} · Hybrid Final: {Number((ra?.explanation_json as any).composite_score ?? ra?.risk_score ?? 0).toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-surface-500 dark:text-navy-400">
+                    TreeSHAP explains the calibrated XGBoost award-level model only; the final hybrid risk score also incorporates observed co-bidding, corporate relationship, and rigging detectors.
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                     {Object.entries((ra?.explanation_json as any).shap_local.contributions || {}).map(([feat, phi]) => {
@@ -561,6 +647,45 @@ export default function TenderDetail() {
                         </div>
                       );
                     })}
+                  </div>
+                </div>
+              )}
+
+              {docSim && docSim.matches && docSim.matches.length > 0 && (
+                <div className="pt-4 border-t border-surface-100 dark:border-navy-700/60 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">
+                      Document Similarity &amp; Near-Duplicate Detection (TF-IDF Cosine)
+                    </p>
+                    {docSim.near_duplicates_count > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-500">
+                        {docSim.near_duplicates_count} Near-Duplicate (&ge; 0.85)
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    {docSim.matches.map((m: any) => (
+                      <Link
+                        key={m.tender_id}
+                        to={`/tenders/${m.tender_id}`}
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700 hover:border-indigo-400 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold truncate text-surface-900 dark:text-white">{m.title}</p>
+                          <p className="text-[11px] text-surface-500 truncate">{m.department || "Unspecified"} · {m.category}</p>
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          {m.is_near_duplicate && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                              NEAR DUPLICATE
+                            </span>
+                          )}
+                          <span className="font-mono font-bold text-indigo-500">
+                            {(Number(m.cosine_similarity) * 100).toFixed(1)}%
+                          </span>
+                        </div>
+                      </Link>
+                    ))}
                   </div>
                 </div>
               )}
@@ -623,11 +748,10 @@ export default function TenderDetail() {
                   </div>
                 </div>
                 <div className="text-right flex-shrink-0">
-                  <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${
-                    cf.status === "COMPLIANT"
+                  <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${cf.status === "COMPLIANT"
                       ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"
                       : "bg-rose-500/10 text-rose-500 border-rose-500/30"
-                  }`}>
+                    }`}>
                     {cf.status === "COMPLIANT" ? "Statutory Compliant" : "Remediation Mandated"}
                   </span>
                 </div>
@@ -745,12 +869,12 @@ export default function TenderDetail() {
                   </motion.button>
                 </div>
               </div>
-              
+
               {/* Real Model Badge */}
               <div className="flex items-center gap-2 p-2 bg-purple-500/10 border border-purple-500/30 rounded-lg">
                 <Sparkles size={14} className="text-purple-500 flex-shrink-0" />
                 <p className="text-[11px] text-surface-700 dark:text-navy-300">
-                  <strong className="text-purple-600 dark:text-purple-400">Real XGBoost Pipeline:</strong> Simulations run through the actual trained model ({ra?.model_version || 'v3.0'}), not mock calculations. 
+                  <strong className="text-purple-600 dark:text-purple-400">Real XGBoost Pipeline:</strong> Simulations run through the actual trained model ({ra?.model_version || 'v3.0'}), not mock calculations.
                   Original tender evidence remains unchanged — only scenario parameters are adjusted for counterfactual analysis.
                 </p>
               </div>
@@ -801,11 +925,10 @@ export default function TenderDetail() {
                 <button
                   type="button"
                   onClick={() => setWhatIfDisqualify(!whatIfDisqualify)}
-                  className={`w-full py-1.5 px-3 rounded-lg text-xs font-bold transition-all border ${
-                    whatIfDisqualify
+                  className={`w-full py-1.5 px-3 rounded-lg text-xs font-bold transition-all border ${whatIfDisqualify
                       ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
                       : "bg-surface-100 dark:bg-navy-700 border-surface-200 dark:border-navy-600 text-surface-600 dark:text-navy-300"
-                  }`}
+                    }`}
                 >
                   {whatIfDisqualify ? "Excluding Conflicted Bidders" : "Allow All Bidders"}
                 </button>
@@ -870,7 +993,7 @@ export default function TenderDetail() {
                         const originalVal = (ra?.explanation_json as any)?.sub_scores?.[key] || 0;
                         const change = (originalVal as number) - (simVal as number);
                         const changePercent = originalVal > 0 ? ((change / (originalVal as number)) * 100) : 0;
-                        
+
                         return (
                           <div key={key} className="p-2 rounded-lg bg-surface-50 dark:bg-navy-900/50 border border-surface-200 dark:border-navy-700">
                             <p className="text-[10px] text-surface-500 dark:text-navy-400 capitalize truncate">
@@ -923,9 +1046,9 @@ export default function TenderDetail() {
                 Supporting records, calculations, and investigative signals for each detected anomaly
               </p>
             </div>
-            <DetectedEvidenceCard 
-              explain={explain} 
-              ra={ra} 
+            <DetectedEvidenceCard
+              explain={explain}
+              ra={ra}
               tenderId={tenderId}
               onNavigateVendor={(vendorId) => navigate(`/vendors/${vendorId}`)}
             />

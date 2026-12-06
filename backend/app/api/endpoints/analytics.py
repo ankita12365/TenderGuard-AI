@@ -55,6 +55,8 @@ class AnalyticsSummary(BaseModel):
     risk_breakdown:    dict[str, int]   # {"low":N, "medium":N, "high":N, "critical":N}
     status_breakdown:  dict[str, int]
     unscored_count:    int
+    flagged_contract_value: float = 0.0
+    flagged_value_note: str = "Estimated contract value of tenders flagged for audit triage (not confirmed fraud loss)."
 
 
 class TrendPoint(BaseModel):
@@ -124,16 +126,23 @@ def get_summary(
         status_breakdown[key] = cnt
 
     unscored_count = db.query(func.count(Tender.id)).filter(Tender.risk_score.is_(None)).scalar() or 0
+    flagged_contract_value = (
+        db.query(func.coalesce(func.sum(Tender.estimated_value), 0.0))
+        .filter(Tender.risk_score.isnot(None), Tender.risk_score >= 0.51)
+        .scalar()
+        or 0.0
+    )
 
     return AnalyticsSummary(
-        total_tenders     = total_tenders,
-        total_vendors     = total_vendors,
-        total_bids        = total_bids,
-        total_assessments = total_assessments,
-        last_scored_at    = last_scored_at,
-        risk_breakdown    = risk_breakdown,
-        status_breakdown  = status_breakdown,
-        unscored_count    = unscored_count,
+        total_tenders          = total_tenders,
+        total_vendors          = total_vendors,
+        total_bids             = total_bids,
+        total_assessments      = total_assessments,
+        last_scored_at         = last_scored_at,
+        risk_breakdown         = risk_breakdown,
+        status_breakdown       = status_breakdown,
+        unscored_count         = unscored_count,
+        flagged_contract_value = round(float(flagged_contract_value), 2),
     )
 
 
@@ -336,3 +345,73 @@ def get_model_metadata(current_user: TokenPayload = Depends(get_current_user)) -
     """
     from app.services.trained_model import model_service
     return model_service.get_metadata()
+
+
+@router.get("/market-concentration")
+def get_market_concentration_hhi(
+    min_awards: int = Query(2, ge=2, le=50),
+    limit: int = Query(25, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+) -> list[dict]:
+    """
+    Herfindahl-Hirschman Index (HHI) market concentration analysis across
+    comparable procurement segments (department + category).
+    HHI scale: 0–10,000 (<1500 competitive, 1500–2500 moderate, >=2500 highly concentrated).
+    """
+    from collections import Counter, defaultdict
+
+    rows = (
+        db.query(
+            Tender.department,
+            Tender.category,
+            Bid.vendor_id,
+            Vendor.name,
+            Bid.bid_amount,
+        )
+        .join(Bid, (Bid.tender_id == Tender.id) & (Bid.is_winner == True))  # noqa: E712
+        .join(Vendor, Vendor.id == Bid.vendor_id)
+        .all()
+    )
+
+    seg_winners: dict[tuple[str, str], Counter] = defaultdict(Counter)
+    seg_values: dict[tuple[str, str], float] = defaultdict(float)
+    vendor_names: dict[int, str] = {}
+
+    for dept, cat, vid, vname, amt in rows:
+        dept_s = dept or "Unspecified Department"
+        cat_s = cat.value if hasattr(cat, "value") else str(cat or "other")
+        seg_winners[(dept_s, cat_s)][vid] += 1
+        seg_values[(dept_s, cat_s)] += float(amt or 0.0)
+        vendor_names[vid] = vname
+
+    out = []
+    for (dept_s, cat_s), counts in seg_winners.items():
+        total_awards = sum(counts.values())
+        if total_awards < min_awards:
+            continue
+        hhi_10000 = sum(((cnt / total_awards) * 100.0) ** 2 for cnt in counts.values())
+        hhi_01 = hhi_10000 / 10000.0
+        top_vid, top_cnt = counts.most_common(1)[0]
+        tier = (
+            "highly_concentrated" if hhi_10000 >= 2500
+            else "moderately_concentrated" if hhi_10000 >= 1500
+            else "competitive"
+        )
+        out.append({
+            "segment": f"{dept_s} · {cat_s}",
+            "department": dept_s,
+            "category": cat_s,
+            "total_awards": total_awards,
+            "unique_winners": len(counts),
+            "hhi": round(hhi_10000, 1),
+            "hhi_normalized": round(hhi_01, 4),
+            "concentration_tier": tier,
+            "top_vendor_id": top_vid,
+            "top_vendor_name": vendor_names.get(top_vid, f"Vendor #{top_vid}"),
+            "top_vendor_share_pct": round((top_cnt / total_awards) * 100.0, 1),
+            "total_awarded_value": round(seg_values[(dept_s, cat_s)], 2),
+        })
+
+    out.sort(key=lambda x: (-x["hhi"], -x["total_awards"]))
+    return out[:limit]

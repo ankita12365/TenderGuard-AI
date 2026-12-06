@@ -125,6 +125,73 @@ def create_tender(
     return tender
 
 
+@router.get("/{tender_id}/document-similarity")
+def get_tender_document_similarity(
+    tender_id: int,
+    limit: int = Query(5, ge=1, le=20),
+    min_similarity: float = Query(0.10, ge=0.0, le=1.0),
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
+    """
+    Compute TF-IDF + cosine similarity across tender titles, descriptions, and
+    extracted PDF text to surface near-duplicate specifications or cloned tenders.
+    """
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.metrics.pairwise import cosine_similarity
+
+    target = db.query(Tender).filter(Tender.id == tender_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Tender not found")
+
+    all_tenders = db.query(
+        Tender.id,
+        Tender.title,
+        Tender.department,
+        Tender.category,
+        Tender.description,
+        Tender.extracted_text,
+        Tender.risk_score,
+    ).all()
+
+    def _doc_text(t) -> str:
+        return " ".join(p for p in (t[1], t[4], t[5]) if p).strip()
+
+    docs = [_doc_text(t) for t in all_tenders]
+    target_idx = next((i for i, t in enumerate(all_tenders) if t[0] == tender_id), None)
+    if target_idx is None or not docs[target_idx] or len(all_tenders) < 2:
+        return {"tender_id": tender_id, "matches": [], "near_duplicates_count": 0}
+
+    vec = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), max_features=5000)
+    tfidf = vec.fit_transform(docs)
+    sims = cosine_similarity(tfidf[target_idx:target_idx + 1], tfidf).ravel()
+
+    matches = []
+    for idx, sim in enumerate(sims):
+        t_row = all_tenders[idx]
+        if t_row[0] == tender_id or sim < min_similarity:
+            continue
+        cat_val = t_row[3].value if hasattr(t_row[3], "value") else str(t_row[3] or "other")
+        matches.append({
+            "tender_id": t_row[0],
+            "title": t_row[1],
+            "department": t_row[2],
+            "category": cat_val,
+            "cosine_similarity": round(float(sim), 4),
+            "is_near_duplicate": bool(sim >= 0.85),
+            "risk_score": round(float(t_row[6] * 100.0 if (t_row[6] or 0) <= 1.0 else (t_row[6] or 0)), 1)
+            if t_row[6] is not None else None,
+        })
+
+    matches.sort(key=lambda m: -m["cosine_similarity"])
+    top_matches = matches[:limit]
+    return {
+        "tender_id": tender_id,
+        "matches": top_matches,
+        "near_duplicates_count": sum(1 for m in matches if m["is_near_duplicate"]),
+    }
+
+
 @router.patch("/{tender_id}", response_model=TenderRead)
 def update_tender(
     tender_id: int,
@@ -147,3 +214,70 @@ def update_tender(
     db.commit()
     db.refresh(tender)
     return tender
+
+
+@router.get("/{tender_id}/document-similarity")
+def get_tender_document_similarity(
+    tender_id: int,
+    limit: int = Query(5, ge=1, le=20),
+    min_similarity: float = Query(0.10, ge=0.0, le=1.0),
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
+    """
+    Compute TF-IDF + cosine similarity across tender titles, descriptions, and
+    extracted PDF text to surface near-duplicate specifications or cloned tenders.
+    """
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.metrics.pairwise import cosine_similarity
+
+    target = db.query(Tender).filter(Tender.id == tender_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Tender not found")
+
+    all_tenders = db.query(
+        Tender.id,
+        Tender.title,
+        Tender.department,
+        Tender.category,
+        Tender.description,
+        Tender.extracted_text,
+        Tender.risk_score,
+    ).all()
+
+    def _doc_text(t) -> str:
+        return " ".join(p for p in (t[1], t[4], t[5]) if p).strip()
+
+    docs = [_doc_text(t) for t in all_tenders]
+    target_idx = next((i for i, t in enumerate(all_tenders) if t[0] == tender_id), None)
+    if target_idx is None or not docs[target_idx] or len(all_tenders) < 2:
+        return {"tender_id": tender_id, "matches": [], "near_duplicates_count": 0}
+
+    vec = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), max_features=5000)
+    tfidf = vec.fit_transform(docs)
+    sims = cosine_similarity(tfidf[target_idx:target_idx + 1], tfidf).ravel()
+
+    matches = []
+    for idx, sim in enumerate(sims):
+        t_row = all_tenders[idx]
+        if t_row[0] == tender_id or sim < min_similarity:
+            continue
+        cat_val = t_row[3].value if hasattr(t_row[3], "value") else str(t_row[3] or "other")
+        matches.append({
+            "tender_id": t_row[0],
+            "title": t_row[1],
+            "department": t_row[2],
+            "category": cat_val,
+            "cosine_similarity": round(float(sim), 4),
+            "is_near_duplicate": bool(sim >= 0.85),
+            "risk_score": round(float(t_row[6] * 100.0 if (t_row[6] or 0) <= 1.0 else (t_row[6] or 0)), 1)
+            if t_row[6] is not None else None,
+        })
+
+    matches.sort(key=lambda m: -m["cosine_similarity"])
+    top_matches = matches[:limit]
+    return {
+        "tender_id": tender_id,
+        "matches": top_matches,
+        "near_duplicates_count": sum(1 for m in matches if m["is_near_duplicate"]),
+    }

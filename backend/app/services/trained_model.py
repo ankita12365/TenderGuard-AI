@@ -136,6 +136,11 @@ class TrainedModelService:
             return {
                 "available": True,
                 "method": "treeshap_xgb_log_odds",
+                "scope": "ml_base_model_only",
+                "note": (
+                    "Exact TreeSHAP log-odds contributions for the base XGBoost ML classifier "
+                    "(before isotonic probability calibration and before any hybrid relational blend)."
+                ),
                 "base_value": base_val,
                 "contributions": dict(sorted(phi.items(), key=lambda kv: -abs(kv[1]))),
             }
@@ -153,6 +158,8 @@ class TrainedModelService:
         win_rate_dept: float,
         category_median: float = 0.0,
         category_std: float = 1.0,
+        historical_concentration: float = 0.0,
+        bid_rotation_frequency: float = 0.0,
     ) -> dict[str, float]:
         """Build the canonical feature dict using the shared training/inference pipeline."""
         return build_feature_vector(
@@ -164,6 +171,8 @@ class TrainedModelService:
             win_rate_dept=win_rate_dept,
             category_median=category_median,
             category_std=category_std,
+            historical_concentration=historical_concentration,
+            bid_rotation_frequency=bid_rotation_frequency,
         )
 
     def _heuristic_fallback(self, feature_dict: dict[str, float]) -> float:

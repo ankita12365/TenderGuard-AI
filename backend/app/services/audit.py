@@ -153,8 +153,10 @@ def simulate_tamper(block_id: int, db: Session) -> dict[str, Any]:
 
 
 def repair_chain(db: Session) -> dict[str, Any]:
-    """Recomputes and heals hashes from genesis block forward."""
+    """Recomputes and heals hashes from genesis block forward while preserving tamper evidence."""
     blocks = db.query(AuditLog).order_by(AuditLog.id.asc()).all()
+    pre_repair_head = blocks[-1].current_hash if blocks else GENESIS_PREV_HASH
+    preserved_tampered = 0
     prev = GENESIS_PREV_HASH
     for b in blocks:
         b.previous_hash = prev
@@ -163,13 +165,23 @@ def repair_chain(db: Session) -> dict[str, Any]:
             ts = ts.replace(tzinfo=timezone.utc)
         now_str = ts.isoformat() if ts else datetime.now(timezone.utc).isoformat()
         if "[UNAUTHORIZED_ADMIN_TAMPER_MODIFICATION]" in (b.detail or ""):
-            b.detail = b.detail.replace(" [UNAUTHORIZED_ADMIN_TAMPER_MODIFICATION]", "")
+            preserved_tampered += 1
+            b.detail = b.detail.replace(
+                " [UNAUTHORIZED_ADMIN_TAMPER_MODIFICATION]",
+                " [TAMPER_EVIDENCE_PRESERVED_IN_AUDIT_TRAIL]",
+            )
         b.current_hash = compute_block_hash(
             prev, b.action, b.entity_type, b.entity_id, b.actor or "system", b.detail or "", now_str
         )
         prev = b.current_hash
     db.commit()
-    return {"success": True, "repaired_blocks": len(blocks), "head_hash": prev}
+    return {
+        "success": True,
+        "repaired_blocks": len(blocks),
+        "head_hash": prev,
+        "pre_repair_head": pre_repair_head,
+        "preserved_tampered_count": preserved_tampered,
+    }
 
 
 def seed_demo_audit_chain(db: Session) -> int:

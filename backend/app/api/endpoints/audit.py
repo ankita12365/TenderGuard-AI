@@ -57,11 +57,23 @@ def trigger_tamper_simulation(
     db: Session = Depends(get_db),
     current_user: TokenPayload = Depends(require_admin),
 ):
-    """Simulate a database tampering event to test SHA-256 verification."""
+    """
+    Simulate a database tampering event to test SHA-256 verification.
+    SECURITY: Only available in DEMO_MODE environments.
+    """
+    from app.core.config import settings
+    if settings.ENVIRONMENT.lower() == "production" or not settings.DEMO_MODE:
+        from fastapi import HTTPException, status
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Destructive audit operations are only available in isolated non-production demo mode (DEMO_MODE=true).",
+        )
+    
     seed_demo_audit_chain(db)
     target_id = req.block_id or 4
     res = simulate_tamper(target_id, db)
     res["triggered_by"] = current_user.sub
+    res["demo_mode"] = True
     return res
 
 
@@ -70,14 +82,30 @@ def trigger_chain_repair(
     db: Session = Depends(get_db),
     current_user: TokenPayload = Depends(require_admin),
 ):
-    """Repair tampered blocks and re-seal the SHA-256 hash chain."""
+    """
+    Repair tampered blocks and re-seal the SHA-256 hash chain.
+    SECURITY: Only available in DEMO_MODE environments.
+    """
+    from app.core.config import settings
+    if settings.ENVIRONMENT.lower() == "production" or not settings.DEMO_MODE:
+        from fastapi import HTTPException, status
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Destructive audit operations are only available in isolated non-production demo mode (DEMO_MODE=true).",
+        )
+    
     res = repair_chain(db)
     record_event(
         action="CHAIN_REPAIRED",
         entity_type="audit_ledger",
         entity_id=0,
         actor=current_user.sub,
-        detail=f"Audit chain verified and repaired ({res.get('repaired_blocks', 0)} blocks).",
+        detail=(
+            f"Audit chain verified and repaired ({res.get('repaired_blocks', 0)} blocks) "
+            f"[DEMO_MODE]. pre_repair_head={res.get('pre_repair_head', '')[:16]} "
+            f"preserved_tamper_evidence={res.get('preserved_tampered_count', 0)}"
+        ),
         db=db,
     )
+    res["demo_mode"] = True
     return res

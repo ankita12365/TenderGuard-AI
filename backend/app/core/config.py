@@ -1,4 +1,5 @@
 from pydantic_settings import BaseSettings
+import os
 
 
 class Settings(BaseSettings):
@@ -10,9 +11,21 @@ class Settings(BaseSettings):
 
     # Security
     JWT_SECRET_KEY: str = ""
-    DEFAULT_USER_EMAIL: str = "user@tenderguard.gov"
-    DEFAULT_USER_NAME: str = "TenderGuard User"
-    DEFAULT_USER_PASSWORD: str = "demo123"
+    
+    # Default User - Only used for INITIAL seeding, never in production
+    # Set via environment variables. NEVER commit real credentials to source control.
+    DEFAULT_USER_EMAIL: str = os.getenv("DEFAULT_USER_EMAIL", "")
+    DEFAULT_USER_NAME: str = os.getenv("DEFAULT_USER_NAME", "")
+    DEFAULT_USER_PASSWORD: str = os.getenv("DEFAULT_USER_PASSWORD", "")
+    
+    # Demo Mode - Set to "true" to enable destructive operations (quarantine deletion, bulk resets)
+    # MUST be "false" or unset in production environments
+    DEMO_MODE: bool = os.getenv("DEMO_MODE", "false").lower() in ("true", "1", "yes")
+    
+    # Rate Limiting
+    ENABLE_RATE_LIMITING: bool = True
+    MAX_UPLOAD_SIZE_MB: int = 50
+    API_RATE_LIMIT_PER_MINUTE: int = 60
 
     # Database
     DATABASE_URL: str = "postgresql://tenderguard:tenderguard@db:5432/tenderguard"
