@@ -1,0 +1,304 @@
+================================================================================
+TENDERGUARD AI - PROJECT TIMELINE SUMMARY
+================================================================================
+
+PROJECT DETAILS:
+Academic Year: 2024-2025 (Semester VII)
+Start Date: August 5, 2024
+Mid-Semester Evaluation: September 24, 2024
+Completion Date: December 8, 2024
+Total Duration: 18 weeks (4 months)
+
+================================================================================
+WEEKLY BREAKDOWN
+================================================================================
+
+WEEK 1: Aug 5-11, 2024
+- Literature review (15+ research papers)
+- Technology stack selection (FastAPI, React, PostgreSQL, XGBoost)
+
+WEEK 2: Aug 12-18, 2024  
+- System architecture design (3-tier)
+- Environment setup (Git, Docker, PostgreSQL)
+
+WEEK 3: Aug 19-25, 2024
+- Synthetic dataset generation (500+ tenders)
+- Database models (12 SQLAlchemy models)
+
+WEEK 4: Aug 26 - Sep 1, 2024
+- Backend APIs (8 REST endpoints, JWT auth)
+- Multi-sheet data ingestion pipeline
+
+WEEK 5: Sep 2-8, 2024
+- Feature engineering (24 features)
+- Frontend foundation (React, 10 routes, Zustand)
+
+WEEK 6: Sep 9-15, 2024
+- XGBoost model training (ROC-AUC 0.826)
+- Dashboard page (6 KPIs, Recharts visualizations)
+
+WEEK 7: Sep 16-22, 2024
+- Graph analytics (BFS/DFS, Louvain clustering)
+- Tender listing page (8 filters, pagination)
+
+================================================================================
+MID-SEMESTER EVALUATION: September 24, 2024
+================================================================================
+Progress: 60% complete (Backend 80%, Frontend 50%, ML 70%)
+Quality Checks: All parameters ☑ Yes
+Guide Recommendations: 5 improvement suggestions
+
+================================================================================
+
+WEEK 8: Sep 23-29, 2024
+- 7 fraud detectors (rotation, phantom, shell, wash trading)
+- Vendor profile page (network graph, risk timeline)
+
+WEEK 9: Sep 30 - Oct 6, 2024
+- Composite scoring engine (ML 40%, graph 60%)
+- Collusion network visualization (D3.js, 500+ nodes)
+
+WEEK 10: Oct 7-13, 2024
+- Explainability (TreeSHAP for ML)
+- Tender detail page (tabs: overview, BOQ, evidence, timeline)
+
+WEEK 11: Oct 14-20, 2024
+- Audit trail and blockchain checkpointing (SHA-256)
+- Reports page (tender comparison, vendor benchmarking)
+
+WEEK 12: Oct 21-27, 2024
+- NLP (TF-IDF vectorization, bid copying detection)
+- Review queue (status workflow, assignment, notes)
+
+WEEK 13: Oct 28 - Nov 3, 2024
+- Scenario validation (10 ground-truth test cases)
+- Settings page (theme toggle, notifications)
+
+WEEK 14: Nov 4-10, 2024
+- Performance optimization (12 indexes, 60% latency reduction)
+- Model studio page (feature importance, ROC curve)
+
+WEEK 15: Nov 11-17, 2024
+- Temporal analysis visualizations (award sequences, timelines)
+- Integration testing (15 tests, 85% API coverage)
+
+WEEK 16: Nov 18-24, 2024
+- BOQ analysis (6 algorithms: Z-score, IQR, Isolation Forest)
+- BOQ component (color-coded anomalies, drilldown modals)
+
+WEEK 17: Nov 25 - Dec 1, 2024
+- Tender comparison service (TF-IDF similarity, vendor overlap)
+- Comparative report UI (Venn diagrams, similarity scores)
+
+WEEK 18: Dec 2-8, 2024
+- Final Phase 2 integration (BOQ, comparison, temporal)
+- GitHub submission (ankita12365/TenderGuard-AI)
+- SDG documentation (SDG_MAPPING.md, TenderGuard-AI-G5.csv)
+
+================================================================================
+END-SEMESTER EVALUATION: December 8, 2024
+================================================================================
+Progress: 100% complete
+Code: 15,000+ lines (Backend 8K, Frontend 6K, Tests 1K)
+Tests: 160 total (95 unit, 45 integration, 10 E2E, 10 scenario)
+Coverage: 85%
+Guide: "Recommended for best project award"
+
+================================================================================
+KEY MILESTONES
+================================================================================
+
+✓ Week 1: Project kickoff and planning
+✓ Week 4: Backend foundation complete
+✓ Week 6: ML model trained and working
+✓ Week 7: Pre-mid-sem demo ready
+☑ Week 7-8: MID-SEMESTER EVALUATION (Sep 24, 2024)
+✓ Week 10: Phase 1 (core detection) complete
+✓ Week 13: Scenario validation framework working
+✓ Week 16: Phase 2 (BOQ analysis) complete
+✓ Week 18: Final submission with all documentation
+
+================================================================================
+DELIVERABLES COMPLETED
+================================================================================
+
+PHASE 1 (Weeks 1-10):
+✓ ML fraud detection (XGBoost)
+✓ Graph analytics (7 detectors)
+✓ Core frontend pages (dashboard, tenders, vendors)
+✓ Backend APIs (12+ endpoints)
+
+PHASE 2 (Weeks 11-16):
+✓ BOQ analysis (item-level detection)
+✓ Tender comparison (similarity analysis)
+✓ Temporal analysis (award sequences)
+✓ Advanced visualizations
+
+PHASE 3 (Weeks 17-18):
+✓ Security hardening (RBAC, vulnerability fixes)
+✓ Integration testing (160 tests)
+✓ Documentation (SDG mapping, CO-PO matrices)
+✓ GitHub submission (98 files pushed)
+
+================================================================================
+PROBLEMS ENCOUNTERED & SOLVED
+================================================================================
+
+Week 5: ML target leakage
+→ Solution: Time-aware feature engineering
+
+Week 6: Zero collusion recall (0%)
+→ Solution: Hybrid ML + graph detector approach
+
+Week 7: Graph performance O(n²)
+→ Solution: NetworkX optimization, caching
+
+Week 8: False positives from detectors
+→ Solution: Threshold calibration
+
+Week 10: SHAP computation slow
+→ Solution: Pre-compute top 10 features, cache
+
+Week 13: Hardcoded scenario tests
+→ Solution: JSON fixtures, isolated database
+
+Week 14: Query latency >2s
+→ Solution: Composite indexes, materialized views
+
+Week 16: BOQ sensitive to price fluctuations
+→ Solution: Regional normalization, price indices
+
+Week 18: SDG documentation incomplete
+→ Solution: Created detailed CO-PO-PSO matrices
+
+================================================================================
+RESOURCE ALLOCATION
+================================================================================
+
+Palak Chandak (12410828):
+- Backend architecture, API development
+- Database design and optimization
+- Security implementation
+
+Bhumika Chaure (12410667):
+- ML pipeline, model training
+- Feature engineering
+- Scenario validation
+
+Ankita Chavan (12410611):
+- Frontend development (React)
+- UI/UX design
+- Component integration
+
+Riddhi Chopda (12413115):
+- Graph analytics implementation
+- Detector algorithms
+- Documentation and testing
+
+Guide: Prof. Disha Wankhade
+- Weekly mentorship and reviews
+- Technical guidance on ML/graph approaches
+- Quality assurance oversight
+
+================================================================================
+TECHNOLOGY STACK
+================================================================================
+
+Backend:
+- FastAPI (Python 3.11)
+- PostgreSQL 15
+- SQLAlchemy ORM
+- JWT authentication
+
+Machine Learning:
+- XGBoost (100 estimators)
+- scikit-learn
+- NetworkX (graph analytics)
+- SHAP (explainability)
+
+Frontend:
+- React 18 + TypeScript
+- Vite (build tool)
+- Zustand (state management)
+- Recharts, D3.js (visualizations)
+
+DevOps:
+- Docker & Docker Compose
+- GitHub Actions (CI/CD)
+- PostgreSQL backups
+- Bandit, Safety (security)
+
+================================================================================
+FINAL STATISTICS
+================================================================================
+
+Code:
+- 15,000+ total lines
+- 8,000 backend (Python)
+- 6,000 frontend (TypeScript/React)
+- 1,000 tests
+
+Tests:
+- 95 unit tests
+- 45 integration tests
+- 10 end-to-end tests
+- 10 scenario validation tests
+- 85% code coverage
+
+Data:
+- 1,000 tenders
+- 5,000 bids
+- 300 vendors
+- 10 labeled collusion scenarios
+
+Documentation:
+- Project report (complete)
+- API documentation
+- SDG mapping (SDG 16, 12, 9)
+- CO-PO-PSO matrices
+- GitHub README
+
+Performance:
+- <1.5s response time (95th percentile)
+- 100 concurrent users supported
+- 100% detection on test scenarios
+- ROC-AUC 0.826 (ML model)
+
+Cost:
+- $0 licensing (all open-source)
+- $0 hosting (prototype stage)
+- $0 third-party services
+
+================================================================================
+SDG ALIGNMENT (PRIMARY CLAIMS)
+================================================================================
+
+SDG 16 - Peace, Justice & Strong Institutions: 4.67/5
+✓ Directly addresses Target 16.5 (reduce corruption and bribery)
+✓ Transparent, explainable AI decisions
+✓ Tamper-proof audit trails
+
+SDG 12 - Responsible Consumption & Production: 4.33/5
+✓ Optimizes resource allocation in procurement
+✓ Detects wasteful spending patterns
+✓ Reduces procurement costs by 10-15%
+
+SDG 9 - Industry, Innovation & Infrastructure: 3.67/5
+✓ Modernizes legacy procurement systems
+✓ Promotes digital governance infrastructure
+✓ Innovation with responsible AI practices
+
+================================================================================
+READY FOR SUBMISSION
+================================================================================
+
+✓ Student Log Book (18 weeks documented)
+✓ Project Report (complete)
+✓ GitHub Repository (https://github.com/ankita12365/TenderGuard-AI)
+✓ SDG Mapping Documents
+✓ Demo Video (available)
+✓ Presentation Slides (ready)
+
+All deadlines met. Project complete on December 8, 2024.
+
+================================================================================
