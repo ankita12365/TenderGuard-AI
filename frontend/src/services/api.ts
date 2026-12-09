@@ -285,9 +285,9 @@ export const fetchComparativeReport = (tenderIds: number[]): Promise<any> =>
   client.get("/reports/comparative", { params: { tender_ids: tenderIds.join(",") } }).then(r => r.data).catch(apiError);
 
 // ─── Investigation Queue & Case Workflow ──────────────────────────────────────
-export const fetchReviewQueue = (minRisk = 0, status?: string): Promise<ReviewQueueItem[]> =>
+export const fetchReviewQueue = (limit = 200, minRisk = 0, status?: string): Promise<ReviewQueueItem[]> =>
   client.get<ReviewQueueItem[]>("/review/queue", {
-    params: { min_risk: minRisk, ...(status && status !== "ALL" ? { status } : {}) },
+    params: { limit, min_risk: minRisk, ...(status && status !== "ALL" ? { status } : {}) },
   }).then(r => r.data).catch(apiError);
 
 export const updateTenderReviewStatus = (

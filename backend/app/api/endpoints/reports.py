@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import TokenPayload, get_current_user
-from app.models.audit_log import AuditLogBlock
+from app.models.audit_log import AuditLog
 from app.models.bid import Bid
 from app.models.boq_item import BoqItem
 from app.models.risk_assessment import RiskAssessment
@@ -81,9 +81,9 @@ def get_comparative_investigation_report(
         )
         boq_rows = db.query(BoqItem.id).filter(BoqItem.tender_id == tid).all()
         audit_rows = (
-            db.query(AuditLogBlock.id, AuditLogBlock.current_hash, AuditLogBlock.action)
-            .filter(AuditLogBlock.entity_type == "tender", AuditLogBlock.entity_id == tid)
-            .order_by(AuditLogBlock.id.desc())
+            db.query(AuditLog.id, AuditLog.current_hash, AuditLog.action)
+            .filter(AuditLog.entity_type == "tender", AuditLog.entity_id == tid)
+            .order_by(AuditLog.id.desc())
             .limit(5)
             .all()
         )

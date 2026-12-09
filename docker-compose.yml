@@ -37,6 +37,10 @@ services:
       DATABASE_URL:  postgresql://tenderguard:tenderguard@db:5432/tenderguard
       DEBUG:         "true"
       ALLOWED_ORIGINS: "http://localhost:3000"
+      DEFAULT_USER_EMAIL: "admin@tenderguard.gov"
+      DEFAULT_USER_NAME: "System Administrator"
+      DEFAULT_USER_PASSWORD: "demo123"
+      ENVIRONMENT: "development"
     ports:
       - "8000:8000"
     volumes:

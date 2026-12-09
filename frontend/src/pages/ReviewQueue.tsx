@@ -51,7 +51,7 @@ export default function ReviewQueue() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetchReviewQueue(50);
+      const res = await fetchReviewQueue(200, 0); // limit=200, minRisk=0
       setItems(res);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load review queue");
