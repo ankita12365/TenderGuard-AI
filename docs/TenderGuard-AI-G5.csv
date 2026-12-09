@@ -1,0 +1,40 @@
+G5
+
+Group ID,GR. No,Name of student(As per VIERP),Project Guide Name,,Project Title,,,SDGs Mapped with Project
+G5,12410828,Palak Virendrakumar Chandak,Prof. Disha Wankhade,,TenderGuard AI: Government Tender Intelligence & Corruption Risk Detection System,,,SDG 16 (primary); SDG 12 (secondary)
+,12410667,Bhumika Shantaram Chaure
+,12410611,Ankita Nitin Chavan
+,12413115,Riddhi Gautam Chopda
+
+SDG Performance Matrix
+SDG/Quality Factor,Environment,Sustainability,Safety,Security,Ethics,Cost,Average
+SDG 1 – No Poverty,1,1,1,1,2,2,1.33
+SDG 2 – Zero Hunger,1,1,1,1,1,1,1
+SDG 3 – Good Health & Well-being,1,1,2,1,2,1,1.33
+SDG 4 – Quality Education,1,2,1,1,2,1,1.33
+SDG 5 – Gender Equality,1,1,1,1,2,1,1.17
+SDG 6 – Clean Water & Sanitation,1,1,1,1,1,1,1
+SDG 7 – Affordable & Clean Energy,2,1,1,1,1,2,1.33
+SDG 8 – Decent Work & Economic Growth,1,2,1,2,2,2,1.67
+SDG 9 – Industry Innovation & Infrastructure,2,3,1,2,2,2,2
+SDG 10 – Reduced Inequalities,1,2,1,2,3,2,1.83
+SDG 11 – Sustainable Cities & Communities,1,2,1,1,2,2,1.5
+SDG 12 – Responsible Consumption & Production,2,3,1,1,2,3,2
+SDG 13 – Climate Action,2,1,1,1,1,1,1.17
+SDG 14 – Life Below Water,1,1,1,1,1,1,1
+SDG 15 – Life on Land,1,1,1,1,1,1,1
+SDG 16 – Peace Justice & Strong Institutions,1,3,2,3,3,2,2.33
+SDG 17 – Partnerships for the Goals,1,2,1,2,2,2,1.67
+Scale: 3 = High 2 = Medium 1 = Low.
+
+CO-PO-PSO Mapping
+CO \ PO/PSO,PO1,PO2,PO3,PO4,PO5,PO6,PO7,PO8,PO9,PO10,PO11,PSO1,PSO2,PSO3
+CO1  (Problem Identification),2,3,2,2,1,2,1,2,1,2,1,2,2,2
+CO2  (Requirements & Feasibility),2,3,2,2,1,2,1,2,1,2,2,2,2,2
+CO3  (Team Formation & Responsibility),1,1,1,1,1,1,1,2,3,2,3,1,1,1
+CO4  (System & Software Design),2,2,3,1,3,1,1,2,2,2,2,3,2,2
+CO5  (Software Development),2,2,3,2,3,1,1,2,2,2,1,3,2,2
+CO6  (Verification & Validation),1,2,2,3,3,1,1,2,2,2,1,2,3,2
+Scale: 3 = High 2 = Medium 1 = Low.
+
+Guide Name : Prof. Disha Wankhade

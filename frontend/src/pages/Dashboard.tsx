@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { TrendingUp, AlertTriangle, BarChart2, Unlock, RefreshCw, Sparkles, Filter } from "lucide-react";
 import toast from "react-hot-toast";
-import { fetchTenders, batchScore, fetchMarketConcentration } from "@/services/api";
+import { fetchTenders, batchScore, fetchMarketConcentration, fetchRiskHeatmap } from "@/services/api";
 import type { TenderListItem, RiskCategory } from "@/types";
 import StatusCard from "@/components/StatusCard";
 import RiskBadge from "@/components/RiskBadge";
@@ -42,7 +42,12 @@ const STATUS_CHIP: Record<string, string> = {
 export default function Dashboard() {
   const [tenders, setTenders] = useState<TenderListItem[]>([]);
   const [hhiSegments, setHhiSegments] = useState<any[]>([]);
+  const [heatmap, setHeatmap] = useState<any | null>(null);
+  const [selectedHeatCell, setSelectedHeatCell] = useState<any | null>(null);
   const [selectedDept, setSelectedDept] = useState<string>("ALL");
+  const [selectedCat, setSelectedCat] = useState<string>("all");
+  const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [periodMonths, setPeriodMonths] = useState<number>(6);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reseeding, setReseeding] = useState(false);
@@ -55,9 +60,16 @@ export default function Dashboard() {
       .catch(e => setError(e instanceof Error ? e.message : "Failed to load."))
       .finally(() => setLoading(false));
     fetchMarketConcentration().then(setHhiSegments).catch(() => { });
+    fetchRiskHeatmap(periodMonths, { category: selectedCat, status: selectedStatus }).then(setHeatmap).catch(() => { });
   };
 
   useEffect(load, []);
+
+  useEffect(() => {
+    fetchRiskHeatmap(periodMonths, { category: selectedCat, status: selectedStatus })
+      .then(setHeatmap)
+      .catch(() => { });
+  }, [periodMonths, selectedCat, selectedStatus]);
 
   // Unique departments for dropdown
   const departments = useMemo(() => {
@@ -66,11 +78,27 @@ export default function Dashboard() {
     return Array.from(set).sort();
   }, [tenders]);
 
-  // Filtered tenders based on selected ministry
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    tenders.forEach(t => { if (t.category) set.add(t.category); });
+    return Array.from(set).sort();
+  }, [tenders]);
+
+  // Filtered tenders based on ministry, period window, category, and status
   const displayedTenders = useMemo(() => {
-    if (selectedDept === "ALL") return tenders;
-    return tenders.filter(t => t.department === selectedDept);
-  }, [tenders, selectedDept]);
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - periodMonths);
+    return tenders.filter(t => {
+      if (selectedDept !== "ALL" && t.department !== selectedDept) return false;
+      if (selectedCat !== "all" && (t.category || "other") !== selectedCat) return false;
+      if (selectedStatus !== "all" && t.status !== selectedStatus) return false;
+      if (periodMonths < 24 && t.created_at) {
+        const dt = new Date(t.created_at);
+        if (!Number.isNaN(dt.getTime()) && dt < cutoff) return false;
+      }
+      return true;
+    });
+  }, [tenders, selectedDept, selectedCat, selectedStatus, periodMonths]);
 
   const handleBatchScore = async () => {
     setReseeding(true);
@@ -123,7 +151,54 @@ export default function Dashboard() {
           </motion.p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Period Filter */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-bold text-surface-700 dark:text-navy-300">Period:</span>
+            <select
+              value={periodMonths}
+              onChange={e => setPeriodMonths(Number(e.target.value))}
+              className="px-2.5 py-1.5 rounded-xl text-xs bg-white dark:bg-navy-950 border border-surface-200 dark:border-navy-700 text-surface-900 dark:text-white font-semibold"
+              aria-label="Filter by period"
+            >
+              <option value={3}>Last 3 Months</option>
+              <option value={6}>Last 6 Months</option>
+              <option value={12}>Last 12 Months</option>
+              <option value={24}>All Periods (24M)</option>
+            </select>
+          </div>
+
+          {/* Dataset / Category Filter */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-bold text-surface-700 dark:text-navy-300">Sector:</span>
+            <select
+              value={selectedCat}
+              onChange={e => setSelectedCat(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl text-xs bg-white dark:bg-navy-950 border border-surface-200 dark:border-navy-700 text-surface-900 dark:text-white font-semibold"
+              aria-label="Filter by dataset sector"
+            >
+              <option value="all">All Sectors</option>
+              {categories.map(c => (
+                <option key={c} value={c}>{c.replace(/_/g, " ")}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Status Filter */}
+          <div className="flex items-center gap-1.5">
+            <select
+              value={selectedStatus}
+              onChange={e => setSelectedStatus(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl text-xs bg-white dark:bg-navy-950 border border-surface-200 dark:border-navy-700 text-surface-900 dark:text-white font-semibold"
+              aria-label="Filter by tender status"
+            >
+              <option value="all">All Statuses</option>
+              <option value="open">Open</option>
+              <option value="awarded">Awarded</option>
+              <option value="closed">Closed</option>
+            </select>
+          </div>
+
           {/* Department Filter Dropdown */}
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-surface-700 dark:text-navy-300">Ministry:</span>
@@ -220,6 +295,103 @@ export default function Dashboard() {
           <DepartmentRiskChart tenders={displayedTenders} />
         </motion.div>
       </div>
+
+      {/* Interactive Department × Month Risk Heatmap (Feature 3) */}
+      {heatmap && heatmap.departments?.length > 0 && heatmap.months?.length > 0 && (
+        <div className="card-elevated p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-surface-700 dark:text-navy-200">
+                Department Risk Heatmap
+              </h3>
+              <p className="text-xs text-surface-400 dark:text-navy-500">
+                Monthly average risk scores with tender count &amp; coverage %. Click any cell to inspect contributing tenders and vendors.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-[10px] font-semibold">
+              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-500">Low &lt;26</span>
+              <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-500">Medium 26–50</span>
+              <span className="px-2 py-0.5 rounded bg-orange-500/15 text-orange-500">High 51–75</span>
+              <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-500">Critical 76+</span>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-surface-200 dark:border-navy-700 text-left text-surface-500">
+                  <th className="py-2 pr-3">Department</th>
+                  {heatmap.months.map((m: string) => (
+                    <th key={m} className="py-2 px-2 text-center font-mono">{m}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-navy-800">
+                {heatmap.departments.map((dept: string) => (
+                  <tr key={dept}>
+                    <td className="py-2 pr-3 font-semibold text-surface-900 dark:text-white truncate max-w-[180px]" title={dept}>
+                      {dept}
+                    </td>
+                    {heatmap.months.map((m: string) => {
+                      const cell = (heatmap.cells || []).find((c: any) => c.department === dept && c.month === m);
+                      if (!cell) {
+                        return <td key={m} className="py-1.5 px-1.5 text-center text-surface-400">—</td>;
+                      }
+                      const sc = cell.avg_risk_score;
+                      const cls = sc == null
+                        ? "bg-surface-100 dark:bg-navy-800 text-surface-500"
+                        : sc >= 76
+                          ? "bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/30"
+                          : sc >= 51
+                            ? "bg-orange-500/20 text-orange-600 dark:text-orange-300 border-orange-500/30"
+                            : sc >= 26
+                              ? "bg-amber-500/20 text-amber-600 dark:text-amber-300 border-amber-500/30"
+                              : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30";
+                      return (
+                        <td key={m} className="py-1.5 px-1.5 text-center">
+                          <button
+                            onClick={() => setSelectedHeatCell(cell)}
+                            className={`w-full px-2 py-1.5 rounded-lg border font-mono text-xs font-bold transition-transform hover:scale-105 ${cls}`}
+                            title={`${dept} (${m}): ${cell.tender_count} tender(s), ${cell.coverage_pct}% scored`}
+                          >
+                            <div>{sc != null ? sc.toFixed(0) : "N/A"}</div>
+                            <div className="text-[9px] font-normal opacity-80">n={cell.tender_count} · {cell.coverage_pct}%</div>
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {selectedHeatCell && (
+            <div className="p-4 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-indigo-500/30 text-xs space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-surface-900 dark:text-white">
+                  {selectedHeatCell.department} · {selectedHeatCell.month}
+                </span>
+                <button onClick={() => setSelectedHeatCell(null)} className="text-indigo-500 font-semibold">Close</button>
+              </div>
+              <p className="text-surface-600 dark:text-navy-300">
+                Tenders: <strong>{selectedHeatCell.tender_count}</strong> ({selectedHeatCell.coverage_pct}% scored) ·
+                Flagged Value (Triage): <strong className="font-mono">${Number(selectedHeatCell.flagged_contract_value || 0).toLocaleString()}</strong> ·
+                Dominant Factors: <strong>{selectedHeatCell.dominant_factors?.join(", ") || "none"}</strong>
+              </p>
+              {selectedHeatCell.tenders?.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {selectedHeatCell.tenders.map((t: any) => (
+                    <Link key={t.tender_id} to={`/tenders/${t.tender_id}`} className="px-2.5 py-1 rounded-lg bg-white dark:bg-navy-900 border border-surface-200 dark:border-navy-700 hover:border-indigo-400">
+                      #{t.tender_id}: {t.title.slice(0, 35)} ({t.risk_score ?? "—"})
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* High-risk table */}
       <motion.div variants={fadeUp} initial="hidden" animate="visible" className="card-elevated">

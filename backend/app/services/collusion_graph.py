@@ -464,3 +464,122 @@ def explore_collusion_subgraph(
         "layers": {str(k): v for k, v in sorted(layers.items())},
         "edges": traversed_edges,
     }
+
+
+def build_collusion_timeline(
+    db: Session,
+    department: Optional[str] = None,
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
+    vendor_ids: Optional[list[int]] = None,
+) -> dict[str, Any]:
+    """
+    Build a chronological Vendor Group Investigation Timeline combining:
+      - Tender participation & award sequences
+      - Corporate relationship formation dates (`first_observed`, `last_observed`)
+      - Repeating cycle detection & statistical permutation p-value
+    """
+    from app.services.ml import rotation_detector
+
+    vendor_map = {v.id: v for v in db.query(Vendor).all()}
+    q_tenders = db.query(Tender).order_by(Tender.published_date.asc().nullslast(), Tender.id.asc())
+    if department and department != "ALL":
+        q_tenders = q_tenders.filter(Tender.department == department)
+    if start_date is not None:
+        q_tenders = q_tenders.filter(Tender.published_date >= start_date)
+    if end_date is not None:
+        q_tenders = q_tenders.filter(Tender.published_date <= end_date)
+    tenders = q_tenders.all()
+
+    t_ids = [t.id for t in tenders]
+    bids_by_t: dict[int, list[Bid]] = defaultdict(list)
+    if t_ids:
+        for b in db.query(Bid).filter(Bid.tender_id.in_(t_ids)).all():
+            bids_by_t[b.tender_id].append(b)
+
+    v_filter = set(vendor_ids) if vendor_ids else None
+    timeline_events: list[dict[str, Any]] = []
+    win_history_seq: list[dict[str, Any]] = []
+    winner_labels: list[str] = []
+    participating_vendors: set[int] = set()
+
+    for t in tenders:
+        tb = bids_by_t.get(t.id, [])
+        t_vids = [b.vendor_id for b in tb]
+        if v_filter and not (set(t_vids) & v_filter):
+            continue
+        for vid in t_vids:
+            participating_vendors.add(vid)
+        win_b = next((b for b in tb if b.is_winner), None)
+        win_id = win_b.vendor_id if win_b else None
+        win_name = vendor_map[win_id].name if (win_id and win_id in vendor_map) else None
+        dt_obj = t.deadline or t.published_date or t.created_at
+        dt_str = dt_obj.date().isoformat() if dt_obj else "Unknown"
+
+        if win_id:
+            win_history_seq.append({"tender_id": t.id, "winning_vendor_id": win_id})
+            winner_labels.append(win_name or f"Vendor #{win_id}")
+
+        rs = round(float(t.risk_score * 100.0 if (t.risk_score or 0) <= 1.0 else (t.risk_score or 0)), 1) if t.risk_score is not None else None
+        timeline_events.append({
+            "event_type": "tender_award" if win_id else "tender_bidding",
+            "date": dt_str,
+            "tender_id": t.id,
+            "title": t.title,
+            "department": t.department,
+            "winner_vendor_id": win_id,
+            "winner_name": win_name,
+            "bidder_count": len(tb),
+            "bidders": [
+                {"vendor_id": b.vendor_id, "name": vendor_map[b.vendor_id].name if b.vendor_id in vendor_map else f"Vendor #{b.vendor_id}", "bid_amount": b.bid_amount, "is_winner": b.is_winner}
+                for b in tb
+            ],
+            "risk_score": rs,
+        })
+
+    # Include corporate relationship formation events for participating vendors
+    rel_q = db.query(VendorRelationship).all()
+    for r in rel_q:
+        target_set = v_filter if v_filter else participating_vendors
+        if target_set and not ({r.vendor_a_id, r.vendor_b_id} & target_set):
+            continue
+        va_name = vendor_map[r.vendor_a_id].name if r.vendor_a_id in vendor_map else f"Vendor #{r.vendor_a_id}"
+        vb_name = vendor_map[r.vendor_b_id].name if r.vendor_b_id in vendor_map else f"Vendor #{r.vendor_b_id}"
+        form_dt = r.first_observed or r.last_observed
+        timeline_events.append({
+            "event_type": "relationship_observed",
+            "date": form_dt.isoformat() if form_dt else (r.created_at.date().isoformat() if r.created_at else "Unknown"),
+            "relationship_id": r.id,
+            "relationship_type": _rel_type_str(r),
+            "confidence_score": r.confidence_score,
+            "vendor_a_id": r.vendor_a_id,
+            "vendor_a_name": va_name,
+            "vendor_b_id": r.vendor_b_id,
+            "vendor_b_name": vb_name,
+            "title": f"{_rel_type_str(r).replace('_', ' ').title()}: {va_name} ↔ {vb_name}",
+        })
+
+    timeline_events.sort(key=lambda e: e.get("date") or "9999-99-99")
+
+    # Run cycle + significance test across the filtered sequence (newest-first slice for BidRotationDetector)
+    rot_score, rot_detail = rotation_detector.score(
+        win_history_seq[-1]["winning_vendor_id"] if win_history_seq else None,
+        list(reversed(win_history_seq[:-1])) if len(win_history_seq) > 1 else [],
+        window_size=30,
+    )
+
+    return {
+        "department": department or "ALL",
+        "participating_vendors_count": len(participating_vendors),
+        "awarded_tenders_count": len(win_history_seq),
+        "observed_winner_sequence": winner_labels[-15:],
+        "rotation_score": rot_score,
+        "rotation_analysis": rot_detail,
+        "pattern_label": (
+            f"Cyclical bid rotation (period={rot_detail.get('period')}, p={rot_detail.get('p_value')})"
+            if rot_detail.get("detected")
+            else "No statistically significant cyclical rotation pattern detected"
+        ),
+        "disclaimer": "A recurring pattern is an investigative signal, not conclusive proof of collusion.",
+        "events": timeline_events[-100:],
+    }

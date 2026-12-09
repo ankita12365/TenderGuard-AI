@@ -296,8 +296,8 @@ export default function Login() {
             </div>
           </motion.div>
 
-          <p className="mt-5 text-center text-[11px] text-white/30">
-            TenderGuard AI · Procurement Integrity &amp; Audit Platform
+          <p className="mt-4 text-center text-[11px] text-white/35">
+            Protected by rate-limited authentication, HttpOnly session cookies, and server-side revocation · TenderGuard AI
           </p>
         </motion.div>
       </div>

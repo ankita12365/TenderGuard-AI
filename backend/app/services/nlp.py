@@ -213,6 +213,58 @@ class NLPService:
         """Convenience wrapper — returns a JSON string ready to store in the DB."""
         return self.extract(text).to_json()
 
+    def compute_document_similarity(
+        self,
+        target_id: int,
+        documents: list[dict[str, Any]],
+        limit: int = 5,
+        min_similarity: float = 0.10,
+        near_duplicate_threshold: float = 0.85,
+    ) -> dict[str, Any]:
+        """
+        Reusable TF-IDF + cosine similarity engine for tender documents and
+        near-duplicate specification detection.
+        """
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.metrics.pairwise import cosine_similarity
+
+        def _doc_text(doc: dict[str, Any]) -> str:
+            return " ".join(
+                str(p) for p in (doc.get("title"), doc.get("description"), doc.get("extracted_text")) if p
+            ).strip()
+
+        docs = [_doc_text(d) for d in documents]
+        target_idx = next((i for i, d in enumerate(documents) if d.get("id") == target_id), None)
+        if target_idx is None or not docs[target_idx] or len(documents) < 2:
+            return {"tender_id": target_id, "matches": [], "near_duplicates_count": 0}
+
+        vec = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), max_features=5000)
+        tfidf = vec.fit_transform(docs)
+        sims = cosine_similarity(tfidf[target_idx:target_idx + 1], tfidf).ravel()
+
+        matches = []
+        for idx, sim in enumerate(sims):
+            row = documents[idx]
+            if row.get("id") == target_id or sim < min_similarity:
+                continue
+            rs = row.get("risk_score")
+            matches.append({
+                "tender_id": row.get("id"),
+                "title": row.get("title"),
+                "department": row.get("department"),
+                "category": row.get("category") or "other",
+                "cosine_similarity": round(float(sim), 4),
+                "is_near_duplicate": bool(sim >= near_duplicate_threshold),
+                "risk_score": round(float(rs * 100.0 if rs <= 1.0 else rs), 1) if rs is not None else None,
+            })
+
+        matches.sort(key=lambda m: -m["cosine_similarity"])
+        return {
+            "tender_id": target_id,
+            "matches": matches[:limit],
+            "near_duplicates_count": sum(1 for m in matches if m["is_near_duplicate"]),
+        }
+
 
 # ---------------------------------------------------------------------------
 # Module-level singleton — import this everywhere

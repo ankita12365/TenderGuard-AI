@@ -110,17 +110,34 @@ def run_single_scenario(scenario: dict[str, Any], demo_dir: Path | None = None) 
             )
 
             # Quarantine validation scenario (09_Invalid_Records.xlsx)
+            accepted_tenders = int(ingest_data.get("accepted_tenders", 0))
+            accepted_vendors = int(ingest_data.get("accepted_vendors", 0))
+            accepted_bids = int(ingest_data.get("accepted_bids", 0))
+            accepted_relationships = int(ingest_data.get("accepted_relationships", 0))
+            total_accepted = accepted_tenders + accepted_vendors + accepted_bids + accepted_relationships
+            total_quarantined = int(ingest_data.get("quarantined_rows", quarantined_rows))
+
             if expected_risk == "quarantined":
                 passed = quarantined_rows > 0 and len(tenders) == 0
                 return {
                     "file": filename,
                     "passed": passed,
+                    "severity_exact_match": passed,
+                    "false_positive_passed": len(tenders) == 0,
                     "expected_risk": expected_risk,
                     "actual_risk": "quarantined" if quarantined_rows > 0 else "accepted",
                     "expected_signals": expected_signals,
                     "actual_signals": ["quarantine_validation"] if quarantined_rows > 0 else [],
                     "quarantined_rows": quarantined_rows,
                     "tenders_imported": len(tenders),
+                    "ingest_summary": {
+                        "accepted": total_accepted,
+                        "accepted_tenders": accepted_tenders,
+                        "accepted_vendors": accepted_vendors,
+                        "accepted_bids": accepted_bids,
+                        "accepted_relationships": accepted_relationships,
+                        "quarantined": total_quarantined,
+                    },
                     "notes": scenario.get("notes", ""),
                 }
 
@@ -135,6 +152,8 @@ def run_single_scenario(scenario: dict[str, Any], demo_dir: Path | None = None) 
                 return {
                     "file": filename,
                     "passed": False,
+                    "severity_exact_match": False,
+                    "false_positive_passed": False,
                     "expected_risk": expected_risk,
                     "actual_risk": "no_tenders_scored",
                     "expected_signals": expected_signals,
@@ -144,19 +163,17 @@ def run_single_scenario(scenario: dict[str, Any], demo_dir: Path | None = None) 
                     "error": "No tenders were imported or scored.",
                 }
 
-            # Target assessment: last chronological tender for multi-tender sequences,
-            # or highest-scoring tender when evaluating single/mixed tenders
-            last_ra = assessments[-1]
-            target_ra = max(
-                assessments,
-                key=lambda r: (
-                    1 if (json.loads(r.explanation_json or "{}").get("risk_category") == expected_risk) else 0,
-                    float(r.risk_score or 0.0),
-                ),
-            )
-            # For multi-tender sequences (Repeated Winner / Bid Rotation), also check last chronological tender
-            if any(s in expected_signals for s in ("repeated_winner", "bid_rotation")):
-                target_ra = last_ra
+            # Deterministic target tender selection (never uses expected_risk!)
+            target_title = scenario.get("target_tender_title")
+            if target_title:
+                matched = [
+                    r for r, t in zip(assessments, tenders)
+                    if t.title == target_title
+                ]
+                target_ra = matched[0] if matched else assessments[-1]
+            else:
+                # Single-tender workbooks -> assessments[0]; multi-tender chronological sequences -> assessments[-1]
+                target_ra = assessments[-1]
 
             expl = json.loads(target_ra.explanation_json or "{}")
             actual_risk = expl.get("risk_category", "unknown")
@@ -168,22 +185,31 @@ def run_single_scenario(scenario: dict[str, Any], demo_dir: Path | None = None) 
             if expl.get("data_completeness", {}).get("insufficient_data"):
                 actual_signals = ["insufficient_data"]
 
+            severity_exact_match = actual_risk == expected_risk
             if expected_risk == "insufficient_data":
                 risk_match = actual_risk == "insufficient_data"
+                false_positive_passed = True
             elif expected_risk == "low":
                 risk_match = actual_risk == "low"
+                false_positive_passed = (actual_risk == "low" and len(actual_signals) == 0 and len(expl.get("investigation_alerts", [])) == 0)
             else:
-                # High/Critical anomalies must meet or exceed the expected severity tier
-                risk_match = _RISK_RANK.get(actual_risk, 0) >= _RISK_RANK.get(expected_risk, 0)
+                allowed = scenario.get("allowed_risk_tiers")
+                if allowed:
+                    risk_match = actual_risk in allowed
+                else:
+                    risk_match = _RISK_RANK.get(actual_risk, 0) >= _RISK_RANK.get(expected_risk, 0)
+                false_positive_passed = True
 
             signals_match = all(sig in actual_signals for sig in expected_signals)
             if expected_risk == "low" and not expected_signals:
                 signals_match = len(actual_signals) == 0
 
-            passed = bool(risk_match and signals_match)
+            passed = bool(risk_match and signals_match and false_positive_passed)
             return {
                 "file": filename,
                 "passed": passed,
+                "severity_exact_match": severity_exact_match,
+                "false_positive_passed": false_positive_passed,
                 "expected_risk": expected_risk,
                 "actual_risk": actual_risk,
                 "expected_signals": expected_signals,
@@ -197,8 +223,12 @@ def run_single_scenario(scenario: dict[str, Any], demo_dir: Path | None = None) 
                 "tenders_imported": len(tenders),
                 "quarantined_rows": quarantined_rows,
                 "ingest_summary": {
-                    "accepted": ingest_data.get("accepted_count", 0),
-                    "quarantined": ingest_data.get("quarantined_count", 0),
+                    "accepted": total_accepted,
+                    "accepted_tenders": accepted_tenders,
+                    "accepted_vendors": accepted_vendors,
+                    "accepted_bids": accepted_bids,
+                    "accepted_relationships": accepted_relationships,
+                    "quarantined": total_quarantined,
                 },
                 "notes": scenario.get("notes", ""),
             }
@@ -220,6 +250,8 @@ def run_all_scenarios(save_report: bool = True) -> dict[str, Any]:
 
     results = [run_single_scenario(sc, demo_dir=demo_dir) for sc in expected_doc.get("scenarios", [])]
     passed_count = sum(1 for r in results if r.get("passed"))
+    exact_sev_count = sum(1 for r in results if r.get("severity_exact_match"))
+    fp_passed_count = sum(1 for r in results if r.get("false_positive_passed", True))
     total_count = len(results)
 
     report = {
@@ -228,6 +260,8 @@ def run_all_scenarios(save_report: bool = True) -> dict[str, Any]:
         "passed_scenarios": passed_count,
         "failed_scenarios": total_count - passed_count,
         "pass_rate": round(passed_count / max(1, total_count), 4),
+        "severity_exact_accuracy": round(exact_sev_count / max(1, total_count), 4),
+        "false_positive_checks_passed": fp_passed_count,
         "scenarios": results,
     }
 

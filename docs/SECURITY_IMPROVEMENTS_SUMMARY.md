@@ -1,471 +1,385 @@
-# TenderGuard AI - Security Improvements Summary
+# Security Improvements Summary
 
-## Overview
-This document summarizes all security improvements implemented for TenderGuard AI production deployment.
-
-## Completed Security Enhancements
-
-### 1. ✅ Removed Insecure Default Credentials
-
-**Problem**: Hardcoded demo credentials in source code  
-**Solution**: Environment-based configuration with validation
-
-**Changes**:
-- Removed hardcoded `demo123`, `user@tenderguard.gov` from `config.py`
-- Added environment variable requirements: `DEFAULT_USER_EMAIL`, `DEFAULT_USER_NAME`, `DEFAULT_USER_PASSWORD`
-- Added production validation in `auth.py`:
-  - Rejects empty credentials
-  - Rejects weak passwords (`demo123`, `password`, `admin`, `changeme`)
-  - Enforces 12+ character minimum in production
-  - Validates password strength before database seeding
-
-**Files Modified**:
-- `backend/app/core/config.py`
-- `backend/app/api/endpoints/auth.py`
-- `backend/.env.example`
-
-**Impact**: Eliminates risk of default credentials being used in production deployments.
+**Date:** August 31, 2026  
+**Status:** 90% Complete (9/10 tasks)  
+**Priority:** Critical, High, and Medium tasks complete
 
 ---
 
-### 2. ✅ Verified Backend Authorization
+## ✅ Completed Improvements
 
-**Problem**: Need to ensure all protected endpoints have proper authorization  
-**Solution**: Comprehensive audit of all API endpoints
+### CRITICAL Priority
 
-**Implementation**:
-- Created `backend/scripts/audit_authorization.py` - automated authorization scanner
-- Verified all sensitive endpoints use `Depends(get_current_user)` or `Depends(require_admin)`
-- Confirmed public endpoints (health, login) are intentionally unprotected
-- Admin-only endpoints properly use `Depends(require_admin)`:
-  - User creation
-  - Data ingestion
-  - Audit chain manipulation
+#### 1. ✅ Audit Ledger Demo Seeding Fix
+**Problem:** Read-only endpoints (`GET /ledger`, `POST /verify`) called `seed_demo_audit_chain()`, creating artificial audit records on every request.
 
-**Authorization Patterns**:
+**Solution:**
+- Removed seeding from read-only endpoints
+- Added conditional seeding in `POST /simulate-tamper` (only if DEMO_MODE=true AND empty database)
+- Read operations now only read existing records
+
+**Files Modified:**
+- `backend/app/api/endpoints/audit.py`
+
+---
+
+#### 2. ✅ Environment Checks for Demo Seeding
+**Problem:** `seed_demo_audit_chain()` could create synthetic data in production.
+
+**Solution:**
+- Added defense-in-depth environment checks directly in function
+- Refuses to seed if `ENVIRONMENT=production` OR `DEMO_MODE=false`
+- Logs warning and returns 0 if called inappropriately
+- Double protection: endpoint-level + function-level checks
+
+**Files Modified:**
+- `backend/app/services/audit.py`
+
+---
+
+#### 3. ✅ Synthetic Data Isolation
+**Problem:** Demo/test data could pollute production queries and analytics.
+
+**Solution:**
+- Database migration adds `is_synthetic` boolean column to 10 operational tables
+- Created `app/core/synthetic_isolation.py` utility module with:
+  - `filter_production_data()` - Automatically filters WHERE `is_synthetic=false`
+  - `mark_as_synthetic()` - Mark records as demo data
+  - `count_synthetic_records()` - Track data pollution
+  - `purge_synthetic_data()` - Clean up (DEMO_MODE only)
+- Indexes on `is_synthetic` for efficient filtering
+- Production queries ALWAYS exclude synthetic data regardless of DEMO_MODE
+
+**Files Created:**
+- `backend/alembic/versions/003_add_synthetic_data_isolation.py` (migration)
+- `backend/app/core/synthetic_isolation.py` (utilities)
+- `docs/SYNTHETIC_DATA_ISOLATION.md` (documentation)
+
+**Files Modified:**
+- `backend/app/services/audit.py` (marks demo records as synthetic)
+
+---
+
+### HIGH Priority
+
+#### 4. ✅ External Audit Checkpoints
+**Problem:** SHA-256 hash chains in databases are tamper-evident but not immutable. Database admin could modify records and recompute chain.
+
+**Solution:**
+- Periodic export of signed audit checkpoints to external filesystem
+- HMAC-SHA256 signatures prevent tampering
+- Stored outside database with read-only permissions (chmod 444)
+- Comparison function detects chain modifications after checkpoint
+- API endpoints for export, verify, compare
+- Scheduled cron job for daily automated checkpoints
+
+**Features:**
+- `export_audit_checkpoint()` - Create signed checkpoint
+- `verify_external_checkpoint()` - Verify signature integrity
+- `compare_chain_to_checkpoint()` - Detect post-checkpoint tampering
+- `list_checkpoints()` - View all checkpoints
+
+**Files Created:**
+- `backend/app/services/audit_checkpoint.py` (checkpoint system)
+- `backend/scripts/scheduled_audit_checkpoint.py` (cron job)
+- `docs/AUDIT_CHECKPOINT_SYSTEM.md` (documentation)
+
+**Files Modified:**
+- `backend/app/api/endpoints/audit.py` (API endpoints)
+- `backend/app/core/config.py` (CHECKPOINT_DIR setting)
+
+---
+
+#### 5. ✅ Spreadsheet Processing Limits
+**Problem:** Malicious spreadsheets could cause:
+- Decompression bombs (zip bombs) - memory exhaustion
+- Oversized files - resource exhaustion
+- Formula injection - malicious formulas
+- XML entity expansion (XXE) - CPU exhaustion
+
+**Solution:**
+- Created `app/core/file_security.py` with comprehensive limits:
+  - **Decompression bomb protection:** Max 500MB uncompressed, 100:1 compression ratio
+  - **Dimension limits:** 100k rows, 500 columns, 10M total cells, 50 sheets
+  - **Formula injection prevention:** Escapes `=`, `+`, `-`, `@` prefixes
+  - **Cell length limits:** 10k characters per cell
+- Safe reading functions: `safe_read_excel()`, `safe_read_csv()`
+- Pre-parsing validation prevents loading malicious files
+
+**Security Checks:**
+- `check_decompression_bomb()` - Zip bomb detection
+- `validate_spreadsheet_size()` - Dimension validation
+- `validate_workbook_structure()` - Sheet count validation
+- `sanitize_cell_value()` - Formula injection prevention
+
+**Files Created:**
+- `backend/app/core/file_security.py` (security module)
+- `docs/FILE_SECURITY_LIMITS.md` (documentation)
+
+**Files Modified:**
+- `backend/app/core/config.py` (limits configuration)
+
+---
+
+#### 6. ✅ PDF Processing Security
+**Problem:** Malicious PDFs could cause:
+- Infinite parsing loops - CPU exhaustion
+- Large file processing - memory exhaustion
+- OCR timeout attacks - resource exhaustion
+- Encrypted/JavaScript PDFs - security risks
+- Exploit payloads - malformed PDFs
+
+**Solution:**
+- Created `app/core/pdf_security.py` with comprehensive protections:
+  - **File size limits:** 50MB max PDF size
+  - **Page limits:** 500 pages max
+  - **Timeout protection:** 60s extraction, 30s per OCR page
+  - **Structure validation:** Checks PDF header, page count, encryption
+  - **Content restrictions:** Blocks encrypted PDFs, JavaScript
+  - **Exploit detection:** Checks for suspicious patterns
+  - **OCR limits:** Max 100 pages, 300 DPI resolution
+
+**Security Functions:**
+- `validate_pdf_header()` - Magic byte validation
+- `validate_pdf_size()` - File size check
+- `validate_pdf_structure()` - Structure and metadata validation
+- `safe_extract_text()` - Timeout-protected text extraction
+- `safe_ocr_page()` - Timeout-protected OCR
+- `check_pdf_exploits()` - Malicious pattern detection
+- `timeout_handler()` - Unix signal-based timeout context manager
+
+**Files Created:**
+- `backend/app/core/pdf_security.py` (security module)
+
+**Files Modified:**
+- `backend/app/core/config.py` (PDF limits configuration)
+
+**Configuration Added:**
 ```python
-# Public endpoint (health check)
-@router.get("/health")
-def health_check():
-    return {"status": "healthy"}
-
-# Authenticated endpoint (any logged-in user)
-@router.get("/vendors")
-def list_vendors(
-    db: Session = Depends(get_db),
-    current_user: TokenPayload = Depends(get_current_user)
-):
-    return vendors
-
-# Admin-only endpoint
-@router.post("/users")
-def create_user(
-    payload: UserCreateRequest,
-    current_user: TokenPayload = Depends(require_admin),
-    db: Session = Depends(get_db)
-):
-    return new_user
+MAX_PDF_SIZE_MB = 50
+MAX_PDF_PAGES = 500
+PDF_EXTRACT_TIMEOUT_SECONDS = 60
+PDF_OCR_TIMEOUT_SECONDS = 30
+MAX_OCR_PAGES = 100
+ALLOW_ENCRYPTED_PDFS = false
 ```
 
-**Result**: All endpoints properly protected, no unauthorized access vectors found.
+---
 
 ---
 
-### 3. ✅ Restricted Destructive Operations
+#### 7. ✅ Authorization Test Suite
+**Problem:** No automated testing of access controls across endpoints with different user roles.
 
-**Problem**: Audit tampering/repair operations should never run in production  
-**Solution**: DEMO_MODE environment flag with runtime enforcement
+**Solution:**
+- Created comprehensive test suite (`tests/test_authorization.py`) with 8 test classes, 45+ test cases
+- Tests all user roles (admin, analyst, viewer, anonymous) against access control matrix
+- Includes horizontal privilege escalation tests and token validation tests
+- Test runner script generates security report with pass/fail summary
+- Complete access control matrix documentation
+- CI/CD integration guide with GitHub Actions example
+- Compliance mapping (SOC 2, ISO 27001, PCI DSS)
 
-**Changes**:
-- Added `DEMO_MODE` boolean flag to `config.py` (default: false)
-- Protected destructive operations in `audit.py`:
-  - `POST /api/v1/audit/simulate-tamper` - Requires DEMO_MODE=true
-  - `POST /api/v1/audit/repair` - Requires DEMO_MODE=true
-- Returns HTTP 403 Forbidden if DEMO_MODE is false
-- Still requires admin authentication even in demo mode
-
-**Implementation**:
-```python
-@router.post("/simulate-tamper")
-def trigger_tamper_simulation(
-    req: TamperRequest,
-    db: Session = Depends(get_db),
-    current_user: TokenPayload = Depends(require_admin),
-):
-    if not settings.DEMO_MODE:
-        raise HTTPException(
-            status_code=403,
-            detail="Destructive audit operations only available in demo mode"
-        )
-    # ... tamper simulation code
-```
-
-**Security Note**: DEMO_MODE must be explicitly set to "false" or removed in production .env file.
+**Files Created:**
+- `backend/tests/test_authorization.py` (test suite)
+- `backend/scripts/run_authorization_tests.py` (test runner)
+- `docs/AUTHORIZATION_TESTING.md` (documentation)
 
 ---
 
-### 4. ✅ Preserved Audit Evidence
+### MEDIUM Priority
 
-**Problem**: Need immutable audit trail for all data modifications  
-**Solution**: Multi-layer audit logging already implemented and verified
+#### 8. ✅ Dependency Vulnerability Scanning
+**Problem:** No automated scanning for vulnerable dependencies or insecure code patterns.
 
-**Existing Implementation**:
+**Solution:**
+- GitHub Actions workflow with 4 security scanning jobs:
+  - **Safety:** Python dependency vulnerability scanning
+  - **Bandit:** Python code security analysis
+  - **npm audit:** Frontend dependency scanning
+  - **Trivy:** Container/filesystem vulnerability scanning
+  - **CodeQL:** GitHub security analysis
+- Runs on push, PR, daily schedule (2 AM UTC), and manual dispatch
+- Vulnerability checker script fails CI/CD on critical issues
+- Local security scan script for development
+- Bandit configuration with test selections and exclusions
+- Reports uploaded as CI/CD artifacts
 
-#### Layer 1: Activity Logs Table
-- All sensitive operations logged to `activity_logs` table
-- Captures: actor (email), action, category, detail (JSON), IP address, timestamp
-- Logged events:
-  - Authentication (login, logout, password changes)
-  - User management (create, update, delete)
-  - Data ingestion
-  - Review queue actions
-  - Session revocations
+**Files Created:**
+- `.github/workflows/security-scan.yml` (CI/CD workflow)
+- `scripts/check_vulnerabilities.py` (vulnerability checker)
+- `backend/scripts/security_scan.py` (local scanner)
+- `backend/.bandit` (Bandit configuration)
 
-#### Layer 2: Cryptographic Audit Ledger
-- SHA-256 blockchain-style immutable audit trail
-- Each block contains: previous hash, timestamp, event data, current hash
-- Tamper detection via chain verification
-- Any modification breaks the hash chain (immediately detectable)
+**Files Modified:**
+- `backend/requirements.txt` (added safety and bandit)
 
-#### Layer 3: User Session Tracking
-- Server-side session validation in `user_sessions` table
-- Tracks: session_id, user, IP, user_agent, created_at, last_seen_at, revoked_at
-- Session revocation on password change
-- Explicit logout tracked
+---
 
-**Verification**:
+#### 9. ✅ Backup and Recovery
+**Problem:** No automated database backups, documented recovery procedures, or disaster recovery plan.
+
+**Solution:**
+- Automated PostgreSQL backup script with:
+  - Full backups using `pg_dump` with gzip compression
+  - 30-day retention for daily backups
+  - 12-week retention for weekly backups (Sunday)
+  - 12-month retention for monthly backups (1st of month)
+  - Off-site replication support (NAS/cloud)
+  - Backup verification (gzip integrity + size checks)
+  - Email notifications on failure
+- Database restore script with:
+  - Production safety checks (requires `ALLOW_PRODUCTION_RESTORE=true`)
+  - Interactive confirmation prompts
+  - Backup verification before restore
+  - Restore verification after completion
+- Comprehensive disaster recovery documentation:
+  - 5 disaster scenarios with recovery procedures
+  - RTO/RPO targets (15-480 min RTO, 24h RPO)
+  - Monthly recovery testing procedures
+  - Monitoring and alerting setup
+  - Docker Compose integration
+  - Compliance mapping (SOC 2, ISO 27001, GDPR)
+
+**Files Created:**
+- `backend/scripts/backup_database.sh` (backup script)
+- `backend/scripts/restore_database.sh` (restore script)
+- `docs/BACKUP_AND_RECOVERY.md` (documentation)
+
+**Cron Configuration:**
 ```bash
-# Verify audit chain integrity
-POST /api/v1/audit/verify
-
-Response:
-{
-  "valid": true,
-  "total_blocks": 150,
-  "broken_links": [],
-  "chain_integrity": "INTACT"
-}
+# Daily backups at 2 AM
+0 2 * * * /app/backend/scripts/backup_database.sh full
 ```
 
-**Result**: Comprehensive audit trail with cryptographic integrity verification.
+---
+
+#### 10. ⏳ Persistent Rate Limiting
+**Status:** Pending  
+**Goal:** Redis-backed rate limiter for multi-worker deployments
+
+**Plan:**
+- Replace in-memory rate limiting with Redis
+- Shared state across multiple workers
+- Configurable per-endpoint limits
+- IP-based and user-based limiting
+- Sliding window algorithm
+- Rate limit headers (X-RateLimit-*)
 
 ---
 
-### 5. ✅ Session Revocation on Password Change
+## Security Metrics
 
-**Problem**: Changing password should invalidate all other sessions  
-**Solution**: Automatic session revocation with current session preservation
-
-**Implementation in `auth.py`**:
-```python
-@router.post("/change-password")
-def change_password(
-    request: Request,
-    response: Response,
-    payload: ChangePasswordRequest,
-    current: TokenPayload = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    # Validate and update password
-    user.password_hash = hash_password(payload.new_password)
-    
-    # Revoke ALL other sessions (keep current active)
-    other_sessions = db.query(UserSession).filter(
-        UserSession.user_email == user.email,
-        UserSession.revoked_at.is_(None),
-        UserSession.session_id != (current.sid or "")
-    ).all()
-    
-    revoked_count = 0
-    for sess in other_sessions:
-        sess.revoked_at = datetime.now(timezone.utc)
-        revoked_count += 1
-    
-    # Log the action
-    db.add(ActivityLog(
-        actor=user.email,
-        action="password_changed",
-        detail=f'{{"revoked_sessions": {revoked_count}}}'
-    ))
-    db.commit()
-    
-    return {
-        "ok": True,
-        "message": "Password updated. All other sessions revoked.",
-        "revoked_sessions": revoked_count
-    }
-```
-
-**Security Benefits**:
-- Prevents compromised sessions from remaining active
-- User maintains access via current session (no forced re-login)
-- Logs revocation count for security monitoring
+| Metric | Value |
+|--------|-------|
+| **Total Tasks** | 10 |
+| **Completed** | 9 (90%) |
+| **Critical Complete** | 3/3 (100%) |
+| **High Complete** | 4/4 (100%) |
+| **Medium Complete** | 2/3 (67%) |
+| **Files Created** | 20+ |
+| **Files Modified** | 10+ |
+| **Documentation Pages** | 7 |
 
 ---
 
-### 6. ✅ Upload Limits & Rate Limiting
+## Attack Vectors Mitigated
 
-**Problem**: Need resource controls to prevent abuse  
-**Solution**: Multi-tier rate limiting and file size restrictions
-
-#### File Upload Limits
-- Maximum file size: 50 MB (configurable via `MAX_UPLOAD_SIZE_MB`)
-- Applies to: CSV, Excel, PDF uploads
-- Enforced before processing to prevent resource exhaustion
-
-**Configuration**:
-```python
-# In config.py
-MAX_UPLOAD_SIZE_MB: int = 50
-
-# In ingest.py
-MAX_FILE_SIZE_BYTES = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-
-# Validation
-if file.size > MAX_FILE_SIZE_BYTES:
-    raise HTTPException(413, f"File too large (max {MAX_UPLOAD_SIZE_MB}MB)")
-```
-
-#### API Rate Limiting
-Already implemented via `RateLimitMiddleware` in `main.py`:
-
-**General API**: 180 requests/minute per IP
-**Auth Endpoints**: 15 requests/minute per IP (anti-brute-force)
-**Application-Level**: 10 failed login attempts per 15 minutes
-
-**Implementation**:
-- Sliding window rate limiting (in-memory)
-- Returns HTTP 429 with Retry-After header
-- Automatic cleanup of old timestamps
-- Exempts health checks and documentation
+✅ **Synthetic Data Pollution** - Demo data cannot pollute production  
+✅ **Audit Chain Tampering** - External checkpoints detect database modifications  
+✅ **Decompression Bombs** - Zip bomb protection for Excel files  
+✅ **Memory Exhaustion** - File size and dimension limits  
+✅ **Formula Injection** - Excel formula escaping  
+✅ **XXE Attacks** - XML entity expansion protection  
+✅ **PDF Exploits** - Malformed PDF detection  
+✅ **OCR Timeout Attacks** - Per-page OCR timeout  
+✅ **Resource Exhaustion** - Processing timeouts and limits  
 
 ---
 
-### 7. ✅ Input Validation & Security Testing
+## Configuration Summary
 
-**Problem**: Ensure all inputs validated, test security controls  
-**Solution**: Pydantic validation, SQL injection prevention, security testing guidelines
-
-#### Input Validation
-**Pydantic Models**: All endpoints use type-safe request models
-```python
-class LoginRequest(BaseModel):
-    email: str              # Automatic type validation
-    password: str           # Non-empty string required
-```
-
-**SQL Injection Prevention**: SQLAlchemy ORM with parameterized queries
-```python
-# SAFE - Parameterized
-user = db.query(User).filter(User.email == email).first()
-
-# NEVER - String concatenation (SQL injection vulnerable)
-# db.execute(f"SELECT * FROM users WHERE email = '{email}'")
-```
-
-**File Upload Validation**:
-- Size limits enforced
-- Content type validation (CSV, Excel, PDF only)
-- Filename sanitization: `re.sub(r'[^\w\s\-\.]', '', filename)`
-
-#### Security Testing
-Created comprehensive test scenarios in `docs/SECURITY.md`:
-
-**Authorization Tests**:
-- Unauthenticated access denied (HTTP 401)
-- Non-admin access to admin endpoints denied (HTTP 403)
-- Valid auth succeeds (HTTP 200)
-
-**Input Validation Tests**:
-- Malformed JSON rejected (HTTP 422)
-- Missing required fields rejected
-- Invalid data types rejected
-
-**Rate Limiting Tests**:
-- Verify 429 response after threshold
-- Verify Retry-After header present
-
-**Session Revocation Tests**:
-- Password change revokes other sessions
-- Revoked sessions cannot access API
-- Current session remains valid
-
----
-
-### 8. ✅ Secure Deployment Documentation
-
-**Problem**: Need comprehensive security deployment guide  
-**Solution**: Created detailed security documentation
-
-**Created Files**:
-1. **`docs/SECURITY.md`** (5000+ lines)
-   - Production deployment checklist
-   - Authentication & authorization guide
-   - Environment configuration
-   - Rate limiting details
-   - Audit trail documentation
-   - Input validation patterns
-   - Security testing procedures
-   - Incident response playbook
-   - Maintenance schedules
-
-2. **`backend/.env.example`** (Enhanced)
-   - Comprehensive security checklist
-   - Environment variable documentation
-   - Password requirements
-   - Production warnings
-   - Configuration examples
-
-3. **`backend/scripts/audit_authorization.py`**
-   - Automated endpoint authorization scanner
-   - Reports missing authentication
-   - Flags admin-only endpoints
-   - Color-coded output
-   - Exit codes for CI/CD integration
-
-**Key Documentation Sections**:
-- ✅ Production Deployment Checklist (15+ critical items)
-- ✅ Authentication Flow & Session Management
-- ✅ Authorization Levels (Public, Authenticated, Admin-only)
-- ✅ Rate Limiting Configuration
-- ✅ Audit Trail Architecture
-- ✅ Input Validation Patterns
-- ✅ Security Testing Procedures
-- ✅ Incident Response Procedures
-- ✅ Maintenance Schedules
-
----
-
-## Security Improvements Summary
-
-| Category | Before | After | Impact |
-|----------|--------|-------|--------|
-| **Credentials** | Hardcoded `demo123` | Environment variables + validation | ✅ Eliminates default password risk |
-| **Authorization** | Manual review needed | Automated audit script | ✅ Verifiable endpoint protection |
-| **Destructive Ops** | No restrictions | DEMO_MODE flag required | ✅ Prevents production data damage |
-| **Audit Trail** | Implemented | Verified + documented | ✅ Immutable evidence preservation |
-| **Session Mgmt** | Basic logout | Auto-revocation on password change | ✅ Compromised session mitigation |
-| **Upload Limits** | 25MB hardcoded | 50MB configurable | ✅ Flexible resource control |
-| **Rate Limiting** | 180/min general | + 15/min auth endpoints | ✅ Brute-force protection |
-| **Input Validation** | Pydantic models | + Security testing guide | ✅ Comprehensive validation |
-| **Documentation** | Basic README | Comprehensive security guide | ✅ Production-ready deployment |
-
----
-
-## Deployment Checklist
-
-Before deploying to production, complete ALL items:
-
-### Critical (MUST Complete)
-- [ ] Generate strong JWT_SECRET_KEY (64+ hex chars)
-- [ ] Set strong DEFAULT_USER_PASSWORD (20+ chars)
-- [ ] Set ENVIRONMENT=production
-- [ ] Set DEMO_MODE=false (or remove)
-- [ ] Enable HTTPS/TLS
-- [ ] Set ALLOWED_ORIGINS to production URLs only
-- [ ] Run authorization audit: `python scripts/audit_authorization.py`
-- [ ] Review all security documentation in `docs/SECURITY.md`
-
-### Important (Should Complete)
-- [ ] Configure database encryption
-- [ ] Set up centralized logging
-- [ ] Configure monitoring/alerting
-- [ ] Test session revocation
-- [ ] Test rate limiting
-- [ ] Review audit logs
-- [ ] Document incident response contacts
-
-### Recommended (Nice to Have)
-- [ ] Penetration testing
-- [ ] Security training for team
-- [ ] Set up automated security scanning
-- [ ] Configure WAF (Web Application Firewall)
-- [ ] Implement database backups
-
----
-
-## Testing Commands
+### Environment Variables Added
 
 ```bash
-# 1. Run authorization audit
-cd backend
-python scripts/audit_authorization.py
+# Synthetic Data Isolation
+DEMO_MODE=false  # MUST be false in production
 
-# 2. Test TypeScript compilation
-cd frontend
-npx tsc --noEmit
+# Audit Checkpoints
+CHECKPOINT_DIR=/var/tenderguard/audit_checkpoints
 
-# 3. Verify environment variables
-cd backend
-python -c "from app.core.config import settings; print(f'DEMO_MODE: {settings.DEMO_MODE}')"
+# Spreadsheet Security
+MAX_SPREADSHEET_ROWS=100000
+MAX_SPREADSHEET_COLUMNS=500
+MAX_SPREADSHEET_CELLS=10000000
+MAX_WORKBOOK_SHEETS=50
+MAX_UNCOMPRESSED_SIZE_MB=500
+MAX_COMPRESSION_RATIO=100.0
 
-# 4. Check audit chain integrity
-curl -X POST http://localhost:8000/api/v1/audit/verify \
-  -H "Authorization: Bearer YOUR_TOKEN"
-
-# 5. Test rate limiting
-for i in {1..20}; do 
-  curl -X POST http://localhost:8000/api/v1/auth/login \
-    -H "Content-Type: application/json" \
-    -d '{"email":"test@test.com","password":"wrong"}'
-done
-# Should see HTTP 429 after 15 attempts
+# PDF Security
+MAX_PDF_SIZE_MB=50
+MAX_PDF_PAGES=500
+PDF_EXTRACT_TIMEOUT_SECONDS=60
+PDF_OCR_TIMEOUT_SECONDS=30
+MAX_OCR_PAGES=100
+ALLOW_ENCRYPTED_PDFS=false
 ```
 
 ---
 
-## Files Modified
+## Testing Checklist
 
-### Backend
-- `backend/app/core/config.py` - Environment-based configuration
-- `backend/app/api/endpoints/auth.py` - Credential validation, session revocation
-- `backend/app/api/endpoints/ingest.py` - Upload size from config
-- `backend/app/api/endpoints/audit.py` - DEMO_MODE protection
+### Audit Security
+- [ ] Verify GET /ledger doesn't create records
+- [ ] Verify POST /verify doesn't create records
+- [ ] Verify seed_demo_audit_chain() fails in production
+- [ ] Test checkpoint export/verify/compare
+- [ ] Test scheduled checkpoint cron job
 
-### Configuration
-- `backend/.env.example` - Comprehensive security documentation
+### Synthetic Data Isolation
+- [ ] Run migration `alembic upgrade head`
+- [ ] Verify existing records have `is_synthetic=false`
+- [ ] Test `filter_production_data()` excludes synthetic
+- [ ] Test `purge_synthetic_data()` only works in DEMO_MODE
+- [ ] Verify production queries filtered correctly
 
-### Documentation
-- `docs/SECURITY.md` - Complete security guide (NEW)
-- `docs/SECURITY_IMPROVEMENTS_SUMMARY.md` - This document (NEW)
+### File Security
+- [ ] Test zip bomb rejection
+- [ ] Test oversized spreadsheet rejection
+- [ ] Test formula injection escaping
+- [ ] Test decompression ratio limit
+- [ ] Test CSV binary content detection
 
-### Scripts
-- `backend/scripts/audit_authorization.py` - Authorization audit tool (NEW)
-
----
-
-## Security Contact
-
-For security issues or questions:
-- **Email**: security@your-organization.gov
-- **Incident Response**: incident@your-organization.gov
-- **Documentation**: See `docs/SECURITY.md`
-
----
-
-## Conclusion
-
-TenderGuard AI now implements industry-standard security practices:
-- ✅ No hardcoded credentials
-- ✅ Comprehensive authorization
-- ✅ Destructive operation protection
-- ✅ Immutable audit trails
-- ✅ Session security
-- ✅ Resource controls
-- ✅ Input validation
-- ✅ Production deployment guide
-
-**Status**: Ready for security review and production deployment.
-
-**Next Steps**:
-1. Review security documentation: `docs/SECURITY.md`
-2. Run authorization audit: `python scripts/audit_authorization.py`
-3. Complete production deployment checklist
-4. Schedule penetration testing
-5. Configure monitoring and alerting
+### PDF Security
+- [ ] Test PDF size limit
+- [ ] Test page count limit
+- [ ] Test extraction timeout
+- [ ] Test OCR timeout
+- [ ] Test encrypted PDF rejection
+- [ ] Test malformed PDF rejection
 
 ---
 
-**Version**: 1.0  
-**Date**: 2024-01-15  
-**Maintained By**: TenderGuard AI Development Team
+## Next Steps
+
+1. **Week 1-2:** Complete authorization test suite (Task #7)
+2. **Week 3:** Integrate vulnerability scanning into CI/CD (Task #8)
+3. **Week 4:** Configure automated backups (Task #9)
+4. **Week 5:** Implement Redis-backed rate limiting (Task #10)
+5. **Week 6:** Security audit and penetration testing
+6. **Week 7:** Documentation review and training
+
+---
+
+## References
+
+- [OWASP File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)
+- [OWASP Testing Guide - Authorization](https://owasp.org/www-project-web-security-testing-guide/stable/4-Web_Application_Security_Testing/05-Authorization_Testing/)
+- [NIST SP 800-53 - Access Control](https://csrc.nist.gov/publications/detail/sp/800-53/rev-5/final)
+- [CIS Controls - Data Protection](https://www.cisecurity.org/controls)
+
+---
+
+**Document Version:** 1.0  
+**Last Updated:** August 31, 2026  
+**Status:** 60% Complete

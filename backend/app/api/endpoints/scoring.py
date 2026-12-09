@@ -380,3 +380,24 @@ def get_scenario_validation_report(
     from app.services.scenario_validator import run_all_scenarios
     return run_all_scenarios(save_report=True)
 
+
+@router.get("/evaluation-lab")
+def get_advanced_evaluation_lab(
+    refresh: bool = False,
+    current_user: TokenPayload = Depends(get_current_user),
+):
+    """
+    Returns results from the 300-scenario Advanced Evaluation Laboratory
+    spanning 10 challenging procurement edge-case categories.
+    """
+    import json
+    from pathlib import Path
+
+    report_path = Path(__file__).resolve().parents[3] / "ml" / "advanced_evaluation_lab.json"
+    if not refresh and report_path.exists():
+        with open(report_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    from app.services.evaluation_lab import run_advanced_evaluation_lab
+    return run_advanced_evaluation_lab(save_report=True)
+

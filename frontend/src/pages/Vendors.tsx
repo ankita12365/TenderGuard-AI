@@ -21,7 +21,8 @@ export default function Vendors() {
 
   const [filterRisk, setFilterRisk] = useState<string>("ALL");
   const [filterWinRate, setFilterWinRate] = useState<string>("ALL");
-  const [sortBy, setSortBy] = useState<string>("ties");
+  const [filterOwnership, setFilterOwnership] = useState<string>("ALL");
+  const [sortBy, setSortBy] = useState<string>("risk_rank");
 
   const load = () => {
     setLoading(true); setError(null);
@@ -39,6 +40,7 @@ export default function Vendors() {
         if (!v.name.toLowerCase().includes(q) && !v.registration_number.toLowerCase().includes(q)) return false;
       }
       if (filterRisk !== "ALL" && (v.risk_category || "low") !== filterRisk) return false;
+      if (filterOwnership !== "ALL" && (v.ownership_status || "unverified") !== filterOwnership) return false;
       if (filterWinRate === "high" && v.win_rate <= 0.5) return false;
       if (filterWinRate === "moderate" && (v.win_rate < 0.2 || v.win_rate > 0.5)) return false;
       if (filterWinRate === "low" && v.win_rate >= 0.2) return false;
@@ -46,13 +48,14 @@ export default function Vendors() {
     });
 
     return list.sort((a, b) => {
+      if (sortBy === "risk_rank") return (a.risk_rank ?? 9999) - (b.risk_rank ?? 9999);
       if (sortBy === "ties") return (b.flagged_ties_count ?? 0) - (a.flagged_ties_count ?? 0);
       if (sortBy === "win_rate") return b.win_rate - a.win_rate;
       if (sortBy === "bids") return b.total_bids - a.total_bids;
       if (sortBy === "name") return a.name.localeCompare(b.name);
       return 0;
     });
-  }, [vendors, search, filterRisk, filterWinRate, sortBy]);
+  }, [vendors, search, filterRisk, filterOwnership, filterWinRate, sortBy]);
 
   if (loading) return <LoadingSpinner message="Loading vendor intelligence network…" />;
 
@@ -237,6 +240,21 @@ export default function Vendors() {
             </select>
           </div>
 
+          {/* Ownership Verification Filter */}
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] font-semibold text-surface-500 dark:text-navy-400">Ownership:</span>
+            <select
+              value={filterOwnership}
+              onChange={e => setFilterOwnership(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl text-xs bg-white dark:bg-navy-950 border border-surface-200 dark:border-navy-700 text-surface-900 dark:text-white font-semibold"
+            >
+              <option value="ALL">All Ownership</option>
+              <option value="verified_connected">Verified · Connected</option>
+              <option value="verified_independent">Verified · Independent</option>
+              <option value="unverified">Insufficient Ownership Data</option>
+            </select>
+          </div>
+
           {/* Sort By */}
           <div className="flex items-center gap-1">
             <span className="text-[11px] font-semibold text-surface-500 dark:text-navy-400">Sort:</span>
@@ -245,6 +263,7 @@ export default function Vendors() {
               onChange={e => setSortBy(e.target.value)}
               className="px-2.5 py-1.5 rounded-xl text-xs bg-white dark:bg-navy-950 border border-surface-200 dark:border-navy-700 text-surface-900 dark:text-white font-semibold"
             >
+              <option value="risk_rank">Risk Rank (#1 High)</option>
               <option value="ties">Flagged Cartel Ties</option>
               <option value="win_rate">Win Rate</option>
               <option value="bids">Total Proposals</option>
@@ -314,7 +333,27 @@ export default function Vendors() {
                   <div className="pt-2">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <span className="text-[11px] font-mono text-surface-400 dark:text-navy-400">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {v.risk_rank && (
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-500 font-mono text-[10px] font-bold">
+                              Rank #{v.risk_rank}
+                            </span>
+                          )}
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                            v.ownership_status === "verified_connected"
+                              ? "bg-rose-500/15 text-rose-500"
+                              : v.ownership_status === "verified_independent"
+                                ? "bg-emerald-500/15 text-emerald-500"
+                                : "bg-surface-200 dark:bg-navy-800 text-surface-500"
+                          }`}>
+                            {v.ownership_status === "verified_connected"
+                              ? "Connected Ties"
+                              : v.ownership_status === "verified_independent"
+                                ? "Verified Ownership"
+                                : "Unverified Ownership"}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono text-surface-400 dark:text-navy-400 block mt-1">
                           #{v.id} &middot; {v.registration_number}
                         </span>
                         <h3 className="font-bold text-surface-900 dark:text-navy-100 text-base mt-1 line-clamp-1 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import TokenPayload, get_current_user, require_admin
+from app.models import AuditLog
 from app.services.audit import (
     record_event,
     repair_chain,
@@ -19,6 +20,13 @@ from app.services.audit import (
     simulate_tamper,
     verify_chain,
 )
+from app.services.audit_checkpoint import (
+    export_audit_checkpoint,
+    list_checkpoints,
+    verify_external_checkpoint,
+    compare_chain_to_checkpoint,
+)
+from pathlib import Path
 
 router = APIRouter()
 
@@ -34,7 +42,7 @@ def get_audit_ledger(
     current_user: TokenPayload = Depends(get_current_user),
 ):
     """Fetch the cryptographic audit ledger and verify chain integrity."""
-    seed_demo_audit_chain(db)
+    # SECURITY: Read-only operation - never create artificial records
     res = verify_chain(db)
     res["blocks"] = res["blocks"][-limit:]
     res["blocks"].reverse()
@@ -47,7 +55,7 @@ def trigger_ledger_verification(
     current_user: TokenPayload = Depends(get_current_user),
 ):
     """Perform cryptographic SHA-256 verification across the audit chain."""
-    seed_demo_audit_chain(db)
+    # SECURITY: Verification is read-only - never create artificial records
     return verify_chain(db)
 
 
@@ -69,7 +77,10 @@ def trigger_tamper_simulation(
             detail="Destructive audit operations are only available in isolated non-production demo mode (DEMO_MODE=true).",
         )
     
-    seed_demo_audit_chain(db)
+    # SECURITY: Only seed demo data in DEMO_MODE with explicit empty database
+    if settings.DEMO_MODE and db.query(AuditLog).count() == 0:
+        seed_demo_audit_chain(db)
+    
     target_id = req.block_id or 4
     res = simulate_tamper(target_id, db)
     res["triggered_by"] = current_user.sub
@@ -109,3 +120,76 @@ def trigger_chain_repair(
     )
     res["demo_mode"] = True
     return res
+
+
+@router.post("/checkpoint/export")
+def create_audit_checkpoint(
+    reason: str = "manual",
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(require_admin),
+):
+    """
+    Export current audit chain state to external checkpoint file.
+    
+    SECURITY: Creates cryptographically signed, immutable checkpoint outside database.
+    Provides tamper-evident record that cannot be retroactively modified.
+    
+    Only administrators can create checkpoints.
+    """
+    result = export_audit_checkpoint(db, reason=reason, actor=current_user.sub)
+    
+    # Log checkpoint creation to audit trail
+    record_event(
+        action="CHECKPOINT_EXPORTED",
+        entity_type="audit_ledger",
+        entity_id=0,
+        actor=current_user.sub,
+        detail=f"External audit checkpoint exported: {result['checkpoint_id']} ({result['total_blocks']} blocks)",
+        db=db,
+    )
+    
+    return result
+
+
+@router.get("/checkpoint/list")
+def get_checkpoint_list(
+    current_user: TokenPayload = Depends(get_current_user),
+):
+    """
+    List all available external audit checkpoints.
+    
+    Returns metadata for all checkpoint files including verification status.
+    """
+    return {"checkpoints": list_checkpoints()}
+
+
+@router.post("/checkpoint/verify")
+def verify_checkpoint_file(
+    checkpoint_file: str,
+    current_user: TokenPayload = Depends(get_current_user),
+):
+    """
+    Verify integrity of an external checkpoint file.
+    
+    Checks cryptographic signature to detect tampering.
+    """
+    checkpoint_path = Path(checkpoint_file)
+    result = verify_external_checkpoint(checkpoint_path)
+    return result
+
+
+@router.post("/checkpoint/compare")
+def compare_checkpoint_to_current(
+    checkpoint_file: str,
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+):
+    """
+    Compare current database chain state to external checkpoint.
+    
+    SECURITY: Detects if audit chain was modified after checkpoint creation.
+    Reports any discrepancies (modified hashes, deleted blocks, etc.).
+    """
+    checkpoint_path = Path(checkpoint_file)
+    result = compare_chain_to_checkpoint(db, checkpoint_path)
+    return result

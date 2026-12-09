@@ -296,6 +296,69 @@ def validate_historical_award_row(row: dict[str, Any]) -> ValidationResult:
     })
 
 
+def validate_boq_row(row: dict[str, Any]) -> ValidationResult:
+    """Validate a single BOQ item row (`tender_id` & `vendor_id` already resolved to ints)."""
+    try:
+        tender_id = int(row.get("tender_id", 0))
+        vendor_id = int(row.get("vendor_id", 0))
+    except (TypeError, ValueError):
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "BOQ row tender_id and vendor_id must resolve to positive integers.",
+        )
+    if tender_id <= 0 or vendor_id <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "BOQ row tender_id and vendor_id must be positive integers.",
+        )
+
+    item_code = _str(row, "item_code")
+    item_desc = _str(row, "item_description") or _str(row, "description")
+    if not item_code or not item_desc:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "BOQ row requires non-empty item_code and item_description.",
+        )
+
+    qty = _float_or_none(row, "quantity")
+    if qty is None or qty <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"BOQ quantity must be > 0 (got {row.get('quantity')!r}).",
+        )
+
+    unit_price = _float_or_none(row, "unit_price")
+    if unit_price is None or unit_price <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"BOQ unit_price must be > 0 (got {row.get('unit_price')!r}).",
+        )
+
+    benchmark_price = _float_or_none(row, "benchmark_price")
+    if benchmark_price is not None and benchmark_price < 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"BOQ benchmark_price cannot be negative (got {benchmark_price}).",
+        )
+
+    total_amount = _float_or_none(row, "total_amount")
+    if total_amount is None:
+        total_amount = round(qty * unit_price, 2)
+
+    return ValidationResult.success({
+        "tender_id": tender_id,
+        "vendor_id": vendor_id,
+        "item_code": item_code,
+        "item_description": item_desc,
+        "quantity": qty,
+        "unit": _str(row, "unit") or None,
+        "unit_price": unit_price,
+        "benchmark_price": benchmark_price,
+        "total_amount": total_amount,
+        "currency": _str(row, "currency") or "INR",
+    })
+
+
 def validate_bid_row(
     row: dict[str, Any],
     seen_bid_keys: Optional[set[tuple]] = None,
@@ -484,6 +547,69 @@ def validate_historical_award_row(row: dict[str, Any]) -> ValidationResult:
         "awarded_amt": amt,
         "currency": _str(row, "currency") or "USD",
         "award_date": award_dt,
+    })
+
+
+def validate_boq_row(row: dict[str, Any]) -> ValidationResult:
+    """Validate a single BOQ item row (`tender_id` & `vendor_id` already resolved to ints)."""
+    try:
+        tender_id = int(row.get("tender_id", 0))
+        vendor_id = int(row.get("vendor_id", 0))
+    except (TypeError, ValueError):
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "BOQ row tender_id and vendor_id must resolve to positive integers.",
+        )
+    if tender_id <= 0 or vendor_id <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "BOQ row tender_id and vendor_id must be positive integers.",
+        )
+
+    item_code = _str(row, "item_code")
+    item_desc = _str(row, "item_description") or _str(row, "description")
+    if not item_code or not item_desc:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "BOQ row requires non-empty item_code and item_description.",
+        )
+
+    qty = _float_or_none(row, "quantity")
+    if qty is None or qty <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"BOQ quantity must be > 0 (got {row.get('quantity')!r}).",
+        )
+
+    unit_price = _float_or_none(row, "unit_price")
+    if unit_price is None or unit_price <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"BOQ unit_price must be > 0 (got {row.get('unit_price')!r}).",
+        )
+
+    benchmark_price = _float_or_none(row, "benchmark_price")
+    if benchmark_price is not None and benchmark_price < 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"BOQ benchmark_price cannot be negative (got {benchmark_price}).",
+        )
+
+    total_amount = _float_or_none(row, "total_amount")
+    if total_amount is None:
+        total_amount = round(qty * unit_price, 2)
+
+    return ValidationResult.success({
+        "tender_id": tender_id,
+        "vendor_id": vendor_id,
+        "item_code": item_code,
+        "item_description": item_desc,
+        "quantity": qty,
+        "unit": _str(row, "unit") or None,
+        "unit_price": unit_price,
+        "benchmark_price": benchmark_price,
+        "total_amount": total_amount,
+        "currency": _str(row, "currency") or "INR",
     })
 
 
@@ -683,4 +809,67 @@ def validate_historical_award_row(row: dict[str, Any]) -> ValidationResult:
         "awarded_amt": amt,
         "currency": _str(row, "currency") or "USD",
         "award_date": award_dt,
+    })
+
+
+def validate_boq_row(row: dict[str, Any]) -> ValidationResult:
+    """Validate a single BOQ item row (`tender_id` & `vendor_id` already resolved to ints)."""
+    try:
+        tender_id = int(row.get("tender_id", 0))
+        vendor_id = int(row.get("vendor_id", 0))
+    except (TypeError, ValueError):
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "BOQ row tender_id and vendor_id must resolve to positive integers.",
+        )
+    if tender_id <= 0 or vendor_id <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "BOQ row tender_id and vendor_id must be positive integers.",
+        )
+
+    item_code = _str(row, "item_code")
+    item_desc = _str(row, "item_description") or _str(row, "description")
+    if not item_code or not item_desc:
+        return ValidationResult.failure(
+            QuarantineReason.SCHEMA_ERROR,
+            "BOQ row requires non-empty item_code and item_description.",
+        )
+
+    qty = _float_or_none(row, "quantity")
+    if qty is None or qty <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"BOQ quantity must be > 0 (got {row.get('quantity')!r}).",
+        )
+
+    unit_price = _float_or_none(row, "unit_price")
+    if unit_price is None or unit_price <= 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"BOQ unit_price must be > 0 (got {row.get('unit_price')!r}).",
+        )
+
+    benchmark_price = _float_or_none(row, "benchmark_price")
+    if benchmark_price is not None and benchmark_price < 0:
+        return ValidationResult.failure(
+            QuarantineReason.NEGATIVE_AMOUNT,
+            f"BOQ benchmark_price cannot be negative (got {benchmark_price}).",
+        )
+
+    total_amount = _float_or_none(row, "total_amount")
+    if total_amount is None:
+        total_amount = round(qty * unit_price, 2)
+
+    return ValidationResult.success({
+        "tender_id": tender_id,
+        "vendor_id": vendor_id,
+        "item_code": item_code,
+        "item_description": item_desc,
+        "quantity": qty,
+        "unit": _str(row, "unit") or None,
+        "unit_price": unit_price,
+        "benchmark_price": benchmark_price,
+        "total_amount": total_amount,
+        "currency": _str(row, "currency") or "INR",
     })

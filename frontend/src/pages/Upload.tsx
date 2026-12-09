@@ -51,6 +51,7 @@ const SHEET_LABELS: Record<string, string> = {
   bids: "Bids",
   vendor_relationships: "Relationships",
   historical_awards: "Historical Awards",
+  boq_items: "BOQ Line Items",
   multi_sheet: "Multi-Sheet Excel",
   pdf: "Tender PDF / OCR",
 };
@@ -61,6 +62,7 @@ const SHEET_ICONS: Record<string, React.ReactNode> = {
   bids: <Gavel size={15} />,
   vendor_relationships: <Layers size={15} />,
   historical_awards: <TrendingUp size={15} />,
+  boq_items: <FileSpreadsheet size={15} />,
   multi_sheet: <FileSpreadsheet size={15} />,
   pdf: <FileText size={15} />,
 };
@@ -86,6 +88,16 @@ const REQUIRED_COLS: Record<string, { col: string; note?: string }[]> = {
     { col: "incorporation_date", note: "YYYY-MM-DD" },
     { col: "directors", note: "comma-separated" },
     { col: "contact_email" },
+  ],
+  boq_items: [
+    { col: "tender_id", note: "TND-9001 or DB ID" },
+    { col: "vendor_id", note: "V001 / reg / ID" },
+    { col: "item_code" },
+    { col: "item_description" },
+    { col: "quantity" },
+    { col: "unit_price" },
+    { col: "benchmark_price", note: "optional" },
+    { col: "currency", note: "INR/USD" },
   ],
 };
 
@@ -1193,7 +1205,7 @@ export default function Upload() {
               <Download size={13} className="text-indigo-500" /> Downloadable Templates:
             </span>
             <div className="flex flex-wrap gap-1.5">
-              {["tenders", "vendors", "bids", "vendor_relationships", "historical_awards"].map((t) => (
+              {["tenders", "vendors", "bids", "vendor_relationships", "historical_awards", "boq_items"].map((t) => (
                 <button
                   key={t}
                   type="button"

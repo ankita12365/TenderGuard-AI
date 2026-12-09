@@ -66,6 +66,10 @@ export interface Vendor {
 export interface VendorSummary extends Vendor {
   total_bids: number; wins: number; win_rate: number;
   risk_category?: string;
+  max_risk_score?: number;
+  risk_rank?: number | null;
+  ownership_verified?: boolean;
+  ownership_status?: "verified_connected" | "verified_independent" | "unverified";
   flagged_ties_count?: number;
   total_awarded_value?: number;
   department_concentration?: {
@@ -194,6 +198,7 @@ export type IngestSheetType =
   | "vendors"
   | "vendor_relationships"
   | "historical_awards"
+  | "boq_items"
   | "multi_sheet"
   | "pdf"
   | "auto";
@@ -597,6 +602,9 @@ export interface ReviewQueueItem {
   reviewer_notes?: string;
   generated_at?: string;
   days_ago?: number;
+  due_date?: string | null;
+  days_remaining?: number | null;
+  is_overdue?: boolean;
   flagged_factors?: string[];
   created_at?: string;
 }
@@ -635,6 +643,16 @@ export interface HealthResponse {
   status: "ok" | "degraded";
   service?: string;
   database?: "connected" | "unreachable";
+}
+
+export interface ModelHealthResponse {
+  status: "ok" | "degraded";
+  xgboost_loaded: boolean;
+  nlp_service_ready: boolean;
+  metadata_available: boolean;
+  evaluation_lab_available: boolean;
+  feature_count: number;
+  model_version: string;
 }
 
 export interface ApiError {

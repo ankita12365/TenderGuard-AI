@@ -47,6 +47,8 @@ from app.core.security import TokenPayload, get_current_user, require_admin
 from app.core.config import settings
 from app.models.activity_log import ActivityLog
 from app.models.bid import Bid
+from app.models.bid import Bid
+from app.models.boq_item import BoqItem
 from app.models.ingest_job import IngestJob
 from app.models.quarantine import QuarantineReason
 from app.models.tender import Tender, TenderCategory, TenderStatus
@@ -61,6 +63,7 @@ from app.services.audit import record_event
 from app.services.quarantine_svc import quarantine_row
 from app.services.validators import (
     validate_bid_row,
+    validate_boq_row,
     validate_historical_award_row,
     validate_relationship_row,
     validate_tender_row,
@@ -79,6 +82,7 @@ SheetType = Literal[
     "vendors",
     "vendor_relationships",
     "historical_awards",
+    "boq_items",
     "multi_sheet",
 ]
 ALLOWED_PROVENANCE = {"user_upload", "public_dataset", "verified", "synthetic"}
@@ -248,6 +252,18 @@ _TEMPLATE_SCHEMAS: dict[str, list[dict[str, Any]]] = {
         {"column": "currency",            "required": False, "type": "string", "example": "SGD", "notes": "Currency code."},
         {"column": "award_date",          "required": False, "type": "date",   "example": "2023-08-14", "notes": "Award publication date (YYYY-MM-DD)."},
     ],
+    "boq_items": [
+        {"column": "tender_id",        "required": True,  "type": "string/int", "example": "TND-9001", "notes": "Tender ID or external ref matching Tenders."},
+        {"column": "vendor_id",        "required": True,  "type": "string/int", "example": "V001", "notes": "Vendor registration number, DB ID, or name."},
+        {"column": "item_code",        "required": True,  "type": "string", "example": "ITEM-001", "notes": "BOQ line item code."},
+        {"column": "item_description", "required": True,  "type": "string", "example": "Portland Cement", "notes": "Specification of BOQ item."},
+        {"column": "quantity",         "required": True,  "type": "number", "example": "500", "notes": "Positive quantity."},
+        {"column": "unit",             "required": False, "type": "string", "example": "bag", "notes": "Measurement unit (bag, kg, m3, etc.)."},
+        {"column": "unit_price",       "required": True,  "type": "number", "example": "385", "notes": "Quoted unit price (> 0)."},
+        {"column": "benchmark_price",  "required": False, "type": "number", "example": "380", "notes": "Engineering estimate unit price."},
+        {"column": "total_amount",     "required": False, "type": "number", "example": "192500", "notes": "quantity * unit_price (computed if omitted)."},
+        {"column": "currency",         "required": False, "type": "string", "example": "INR", "notes": "Currency code (INR, USD, SGD)."},
+    ],
 }
 
 _TEMPLATE_CSV: dict[str, str] = {
@@ -272,6 +288,12 @@ _TEMPLATE_CSV: dict[str, str] = {
     "historical_awards": (
         "tender_no,title,department,category,supplier_name,registration_number,awarded_amt,currency,award_date\n"
         "AWD-2023-001,Cloud Backup Infrastructure Upgrade,Ministry of Digital Affairs,it_services,Vanguard Cloud Pte Ltd,UEN-2016-4412K,425000,SGD,2023-08-14\n"
+    ),
+    "boq_items": (
+        "tender_id,vendor_id,item_code,item_description,quantity,unit,unit_price,benchmark_price,total_amount,currency\n"
+        "TND-9001,V001,ITEM-001,Portland Cement,500,bag,385,380,192500,INR\n"
+        "TND-9001,V002,ITEM-001,Portland Cement,500,bag,390,380,195000,INR\n"
+        "TND-9001,V002,ITEM-003,Earth Excavation,300,m3,920,450,276000,INR\n"
     ),
 }
 
@@ -701,6 +723,38 @@ def _ingest_single_sheet(
                 created_ids["bids"].append(bid.id)
                 acc_b += 1
 
+        elif sheet == "boq_items":
+            resolved_tid = _resolve_tender_id(row.get("tender_id"), db, ext_tender_map)
+            resolved_vid = _resolve_vendor_id(row.get("vendor_id"), row.get("vendor_name"), db, ext_vendor_map)
+            if resolved_tid is None or resolved_vid is None:
+                detail = f"Unresolvable BOQ reference: tender_id={row.get('tender_id')!r}, vendor_id={row.get('vendor_id')!r}."
+                qr = quarantine_row(db, "boq_item", row, QuarantineReason.SCHEMA_ERROR, detail, filename, idx)
+                q_cnt += 1
+                quarantine_ids.append(qr.id)
+                quarantine_reasons["unresolved_foreign_key"] += 1
+                if len(quarantine_samples) < 15:
+                    quarantine_samples.append({"row_index": idx + 1, "reason": "unresolved_foreign_key", "detail": detail})
+                continue
+
+            row["tender_id"] = resolved_tid
+            row["vendor_id"] = resolved_vid
+            result = validate_boq_row(row)
+            if not result.ok:
+                qr = quarantine_row(db, "boq_item", row, result.reason, result.reason_detail, filename, idx)
+                q_cnt += 1
+                quarantine_ids.append(qr.id)
+                reason_str = result.reason.value if hasattr(result.reason, "value") else str(result.reason)
+                quarantine_reasons[reason_str] += 1
+                if len(quarantine_samples) < 15:
+                    quarantine_samples.append({"row_index": idx + 1, "reason": reason_str, "detail": result.reason_detail})
+                continue
+
+            boq = BoqItem(**result.data, source=provenance)
+            db.add(boq)
+            db.flush()
+            acc_b += 1
+            accepted_records.append({"boq_item_id": boq.id, "tender_id": resolved_tid, "vendor_id": resolved_vid, "item_code": boq.item_code})
+
         if job is not None and (idx % 25 == 0 or idx == total_rows - 1):
             job.processed_rows = idx + 1
             job.progress_pct = round(((idx + 1) / total_rows) * 100.0, 1)
@@ -1077,6 +1131,7 @@ async def ingest_excel(
                 ("bids", ["bids", "bid"]),
                 ("vendor_relationships", ["vendorrelationships", "vendor_relationships", "relationships"]),
                 ("historical_awards", ["historicalawards", "historical_awards"]),
+                ("boq_items", ["boqitems", "boq_items", "boq"]),
             ]
             lower_to_actual = {s.strip().lower().replace(" ", "_"): s for s in xl.sheet_names}
             for canonical, aliases in order_map:

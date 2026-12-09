@@ -4,9 +4,10 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Search, X, FileText, ChevronLeft, ChevronRight,
   LayoutGrid, ListFilter, Tag, SlidersHorizontal, ArrowUpDown,
-  ChevronDown, ChevronUp, Layers, CheckCircle2,
+  ChevronDown, ChevronUp, Layers, CheckCircle2, Scale,
 } from "lucide-react";
-import { fetchTenders } from "@/services/api";
+import { fetchTenders, compareTendersApi } from "@/services/api";
+import toast from "react-hot-toast";
 import type { TenderListItem, RiskCategory, TenderStatus } from "@/types";
 import RiskBadge from "@/components/RiskBadge";
 import LoadingSpinner from "@/components/LoadingSpinner";
@@ -60,6 +61,38 @@ export default function Tenders() {
   const [sortOrder,  setSortOrder]  = useState<"asc" | "desc">("desc");
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
   const [page, setPage] = useState(0);
+  const [compareIds, setCompareIds] = useState<number[]>([]);
+  const [compareData, setCompareData] = useState<any | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [minVal, setMinVal] = useState("");
+  const [maxVal, setMaxVal] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [scoredOnly, setScoredOnly] = useState(false);
+
+  const toggleCompareId = (id: number) => {
+    setCompareIds((prev) =>
+      prev.includes(id)
+        ? prev.filter((x) => x !== id)
+        : prev.length >= 4
+          ? (toast.error("Select up to 4 tenders to compare."), prev)
+          : [...prev, id]
+    );
+  };
+
+  const runComparison = async () => {
+    if (compareIds.length < 2) return;
+    setComparing(true);
+    try {
+      const res = await compareTendersApi(compareIds);
+      setCompareData(res);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Comparison failed.");
+    } finally {
+      setComparing(false);
+    }
+  };
 
   const load = () => {
     setLoading(true); setError(null);
@@ -104,6 +137,11 @@ export default function Tenders() {
       if (filterRisk && riskFromScore(t.risk_score) !== filterRisk) return false;
       if (filterStat && t.status !== filterStat) return false;
       if (filterCat && catKey !== filterCat) return false;
+      if (scoredOnly && t.risk_score == null) return false;
+      if (minVal && (t.estimated_value ?? 0) < Number(minVal)) return false;
+      if (maxVal && (t.estimated_value ?? 0) > Number(maxVal)) return false;
+      if (dateFrom && t.created_at && new Date(t.created_at) < new Date(dateFrom)) return false;
+      if (dateTo && t.created_at && new Date(t.created_at) > new Date(dateTo + "T23:59:59")) return false;
       return true;
     });
 
@@ -126,7 +164,7 @@ export default function Tenders() {
       }
       return sortOrder === "desc" ? -diff : diff;
     });
-  }, [tenders, search, filterDept, filterRisk, filterStat, filterCat, sortBy, sortOrder]);
+  }, [tenders, search, filterDept, filterRisk, filterStat, filterCat, sortBy, sortOrder, minVal, maxVal, dateFrom, dateTo, scoredOnly]);
 
   const categorizedGroups = useMemo(() => {
     const groups: Record<string, {
@@ -209,6 +247,16 @@ export default function Tenders() {
         </div>
 
         <div className="flex items-center gap-2">
+          {compareIds.length >= 2 && (
+            <button
+              onClick={runComparison}
+              disabled={comparing}
+              className="btn-primary text-xs px-3 py-1.5 flex items-center gap-1.5"
+            >
+              <Scale size={13} />
+              {comparing ? "Comparing…" : `Compare Selected (${compareIds.length})`}
+            </button>
+          )}
           <span className="px-3 py-1.5 rounded-xl bg-surface-100 dark:bg-navy-800 text-surface-600 dark:text-navy-300 text-xs font-semibold font-data border border-surface-200 dark:border-navy-700">
             {filtered.length.toLocaleString()} of {tenders.length.toLocaleString()} notices
           </span>
@@ -470,6 +518,17 @@ export default function Tenders() {
               >
                 <ArrowUpDown size={14} className={sortOrder === "asc" ? "rotate-180 transition-transform" : "transition-transform"} />
               </button>
+              <button
+                type="button"
+                onClick={() => setShowAdvanced(v => !v)}
+                className={`px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                  showAdvanced
+                    ? "bg-indigo-600 text-white border-indigo-600"
+                    : "bg-surface-100 dark:bg-navy-800 border-surface-200 dark:border-navy-700 text-surface-700 dark:text-navy-200"
+                }`}
+              >
+                Advanced
+              </button>
             </div>
           </div>
 
@@ -478,13 +537,47 @@ export default function Tenders() {
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               whileTap={{ scale: 0.95 }}
-              onClick={() => { setSearch(""); setFilterDept(""); setFilterRisk(""); setFilterStat(""); setFilterCat(""); }}
+              onClick={() => { setSearch(""); setFilterDept(""); setFilterRisk(""); setFilterStat(""); setFilterCat(""); setMinVal(""); setMaxVal(""); setDateFrom(""); setDateTo(""); setScoredOnly(false); }}
               className="btn-ghost text-xs h-[40px] flex items-center gap-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20"
             >
               <X size={13} /> Reset Filters
             </motion.button>
           )}
         </div>
+
+        {showAdvanced && (
+          <div className="mt-3 pt-3 border-t border-surface-200 dark:border-navy-800 grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+            <div>
+              <label className="label text-[11px]">Min Value</label>
+              <input type="number" value={minVal} onChange={e => setMinVal(e.target.value)} placeholder="0" className="input text-xs py-1.5" />
+            </div>
+            <div>
+              <label className="label text-[11px]">Max Value</label>
+              <input type="number" value={maxVal} onChange={e => setMaxVal(e.target.value)} placeholder="Any" className="input text-xs py-1.5" />
+            </div>
+            <div>
+              <label className="label text-[11px]">From Date</label>
+              <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className="input text-xs py-1.5" />
+            </div>
+            <div>
+              <label className="label text-[11px]">To Date</label>
+              <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="input text-xs py-1.5" />
+            </div>
+            <div className="flex items-end justify-between gap-2 pb-1">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-surface-700 dark:text-navy-200 cursor-pointer">
+                <input type="checkbox" checked={scoredOnly} onChange={e => setScoredOnly(e.target.checked)} className="rounded border-surface-300" />
+                Scored only
+              </label>
+              <button
+                type="button"
+                onClick={() => { setMinVal(""); setMaxVal(""); setDateFrom(""); setDateTo(""); setScoredOnly(false); }}
+                className="text-indigo-500 font-semibold hover:underline"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        )}
       </motion.div>
 
       {/* Table / Category Grouped View Container */}
@@ -635,7 +728,8 @@ export default function Tenders() {
             <table className="w-full min-w-[850px]">
               <thead>
                 <tr>
-                  <th className="table-header pl-5 w-14">#</th>
+                  <th className="table-header pl-4 w-10">Cmp</th>
+                  <th className="table-header w-14">#</th>
                   <th className="table-header">Category</th>
                   <th className="table-header">Tender Notice &amp; Scope</th>
                   <th className="table-header">Procuring Agency</th>
@@ -664,7 +758,16 @@ export default function Tenders() {
                       variants={rowVariants}
                       className={`hover:bg-indigo-500/5 dark:hover:bg-navy-700/40 transition-colors group ${ROW_RISK_BG[risk]}`}
                     >
-                      <td className="table-cell pl-5 font-data text-xs text-surface-400">
+                      <td className="table-cell pl-4">
+                        <input
+                          type="checkbox"
+                          checked={compareIds.includes(t.id)}
+                          onChange={() => toggleCompareId(t.id)}
+                          aria-label={`Select tender ${t.id} to compare`}
+                          className="rounded border-surface-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                      </td>
+                      <td className="table-cell font-data text-xs text-surface-400">
                         {t.id}
                       </td>
                       <td className="table-cell">
@@ -760,6 +863,103 @@ export default function Tenders() {
           </div>
         )}
       </div>
+
+      {/* Intelligent Tender Comparison Modal */}
+      {compareData && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-navy-900 border border-surface-200 dark:border-navy-700 rounded-2xl max-w-4xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-surface-200 dark:border-navy-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Scale size={18} className="text-indigo-500" />
+                <h2 className="text-base font-bold text-surface-900 dark:text-white">
+                  Intelligent Side-by-Side Tender Comparison
+                </h2>
+              </div>
+              <button onClick={() => setCompareData(null)} className="btn-ghost p-1.5 rounded-lg">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-xs text-indigo-700 dark:text-indigo-300">
+              <strong>Investigation Insight:</strong> {compareData.investigation_insight}{" "}
+              <span className="font-mono font-semibold">
+                (Max TF-IDF Similarity: {(Number(compareData.max_document_similarity || 0) * 100).toFixed(1)}%)
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-surface-200 dark:border-navy-700 text-left text-surface-500">
+                    <th className="py-2 pr-3">Metric</th>
+                    {compareData.tenders.map((ct: any) => (
+                      <th key={ct.tender_id} className="py-2 px-3 font-bold text-surface-900 dark:text-white">
+                        #{ct.tender_id} · {ct.title.slice(0, 32)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-100 dark:divide-navy-800">
+                  <tr>
+                    <td className="py-2 pr-3 font-semibold text-surface-500">Department</td>
+                    {compareData.tenders.map((ct: any) => <td key={ct.tender_id} className="py-2 px-3">{ct.department || "—"}</td>)}
+                  </tr>
+                  <tr>
+                    <td className="py-2 pr-3 font-semibold text-surface-500">Risk Score</td>
+                    {compareData.tenders.map((ct: any) => <td key={ct.tender_id} className="py-2 px-3 font-mono font-bold text-indigo-500">{ct.risk_score ?? "Unscored"}/100</td>)}
+                  </tr>
+                  <tr>
+                    <td className="py-2 pr-3 font-semibold text-surface-500">Bidders</td>
+                    {compareData.tenders.map((ct: any) => <td key={ct.tender_id} className="py-2 px-3 font-mono">{ct.bidder_count}</td>)}
+                  </tr>
+                  <tr>
+                    <td className="py-2 pr-3 font-semibold text-surface-500">Winner</td>
+                    {compareData.tenders.map((ct: any) => <td key={ct.tender_id} className="py-2 px-3">{ct.winner_name || "—"}</td>)}
+                  </tr>
+                  <tr>
+                    <td className="py-2 pr-3 font-semibold text-surface-500">Price Deviation</td>
+                    {compareData.tenders.map((ct: any) => <td key={ct.tender_id} className="py-2 px-3 font-mono">{ct.price_deviation_pct != null ? `${ct.price_deviation_pct}%` : "—"}</td>)}
+                  </tr>
+                  <tr>
+                    <td className="py-2 pr-3 font-semibold text-surface-500">Doc Similarity (TF-IDF)</td>
+                    {compareData.tenders.map((ct: any) => <td key={ct.tender_id} className="py-2 px-3 font-mono">{(Number(ct.similarity_to_primary || 0) * 100).toFixed(1)}%</td>)}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {compareData.common_vendors?.length > 0 && (
+              <div className="text-xs space-y-1">
+                <p className="font-bold text-surface-700 dark:text-navy-200">
+                  Overlapping Vendors ({compareData.common_vendors.length})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {compareData.common_vendors.map((v: any) => (
+                    <Link key={v.vendor_id} to={`/vendors/${v.vendor_id}`} className="px-2.5 py-1 rounded-full bg-surface-100 dark:bg-navy-800 border border-surface-200 dark:border-navy-700 hover:border-indigo-400">
+                      {v.name} ({v.tenders_count} tenders)
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {compareData.shared_relationships?.length > 0 && (
+              <div className="text-xs space-y-1">
+                <p className="font-bold text-rose-500">
+                  Observed Ownership Relationships ({compareData.shared_relationships.length})
+                </p>
+                <div className="space-y-1">
+                  {compareData.shared_relationships.map((r: any) => (
+                    <p key={r.relationship_id} className="font-mono text-[11px] bg-rose-500/10 px-2.5 py-1.5 rounded-lg">
+                      {r.vendor_a_name} ↔ {r.vendor_b_name} ({r.relationship_type}, conf {r.confidence_score})
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

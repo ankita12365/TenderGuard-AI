@@ -22,10 +22,30 @@ class Settings(BaseSettings):
     # MUST be "false" or unset in production environments
     DEMO_MODE: bool = os.getenv("DEMO_MODE", "false").lower() in ("true", "1", "yes")
     
+    # Audit Checkpoint Storage - External filesystem for immutable audit exports
+    # Should be on separate volume/filesystem from database for security
+    CHECKPOINT_DIR: str = os.getenv("CHECKPOINT_DIR", "/var/tenderguard/audit_checkpoints")
+    
     # Rate Limiting
     ENABLE_RATE_LIMITING: bool = True
     MAX_UPLOAD_SIZE_MB: int = 50
     API_RATE_LIMIT_PER_MINUTE: int = 60
+    
+    # File Processing Security Limits
+    MAX_SPREADSHEET_ROWS: int = int(os.getenv("MAX_SPREADSHEET_ROWS", "100000"))
+    MAX_SPREADSHEET_COLUMNS: int = int(os.getenv("MAX_SPREADSHEET_COLUMNS", "500"))
+    MAX_SPREADSHEET_CELLS: int = int(os.getenv("MAX_SPREADSHEET_CELLS", "10000000"))
+    MAX_WORKBOOK_SHEETS: int = int(os.getenv("MAX_WORKBOOK_SHEETS", "50"))
+    MAX_UNCOMPRESSED_SIZE_MB: int = int(os.getenv("MAX_UNCOMPRESSED_SIZE_MB", "500"))
+    MAX_COMPRESSION_RATIO: float = float(os.getenv("MAX_COMPRESSION_RATIO", "100.0"))
+    
+    # PDF Processing Security Limits
+    MAX_PDF_SIZE_MB: int = int(os.getenv("MAX_PDF_SIZE_MB", "50"))
+    MAX_PDF_PAGES: int = int(os.getenv("MAX_PDF_PAGES", "500"))
+    PDF_EXTRACT_TIMEOUT_SECONDS: int = int(os.getenv("PDF_EXTRACT_TIMEOUT_SECONDS", "60"))
+    PDF_OCR_TIMEOUT_SECONDS: int = int(os.getenv("PDF_OCR_TIMEOUT_SECONDS", "30"))
+    MAX_OCR_PAGES: int = int(os.getenv("MAX_OCR_PAGES", "100"))
+    ALLOW_ENCRYPTED_PDFS: bool = os.getenv("ALLOW_ENCRYPTED_PDFS", "false").lower() in ("true", "1", "yes")
 
     # Database
     DATABASE_URL: str = "postgresql://tenderguard:tenderguard@db:5432/tenderguard"

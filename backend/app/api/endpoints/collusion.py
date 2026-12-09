@@ -58,3 +58,26 @@ def explore_vendor_network(
         max_depth=max_depth,
         department=department,
     )
+
+
+@router.get("/timeline")
+def get_collusion_timeline(
+    department: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    vendor_ids: Optional[str] = Query(None, description="Comma-separated vendor IDs"),
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Chronological timeline of awards, winner rotation cycles, and relationship formation."""
+    from datetime import datetime
+    s_dt = datetime.fromisoformat(start_date) if start_date else None
+    e_dt = datetime.fromisoformat(end_date) if end_date else None
+    v_list = [int(x.strip()) for x in vendor_ids.split(",") if x.strip().isdigit()] if vendor_ids else None
+    return collusion_svc.build_collusion_timeline(
+        db,
+        department=department,
+        start_date=s_dt,
+        end_date=e_dt,
+        vendor_ids=v_list,
+    )

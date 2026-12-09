@@ -240,6 +240,55 @@ def test_intelligence_hhi_vendor_profile_and_tfidf_similarity(
     assert sim_data["matches"][0]["is_near_duplicate"] is True
 
 
+def test_vendor_relation_ownership_verified_vs_missing_ownership(
+    client: TestClient,
+    db_session: Session,
+    auth_headers: dict[str, str],
+):
+    from datetime import date
+
+    # Case A: 4 vendors with NO ownership/director/address data -> unavailable (None), NOT 0.0
+    v_no = [Vendor(name=f"NoOwn-{i}", registration_number=f"REG-NO-{i}", source="user_upload") for i in range(4)]
+    t_no = Tender(
+        title="Missing Ownership Tender", department="Dept M", estimated_value=400_000,
+        description="Spec", published_date=date(2025, 1, 10), deadline=date(2025, 2, 10),
+        status="awarded", source="user_upload",
+    )
+    db_session.add_all(v_no + [t_no])
+    db_session.flush()
+    for idx, v in enumerate(v_no):
+        db_session.add(Bid(tender_id=t_no.id, vendor_id=v.id, bid_amount=390_000 + idx * 15_000, is_winner=(idx == 0), source="user_upload"))
+
+    # Case B: 4 vendors WITH verified independent directors & addresses -> available=True, sub_score=0.0
+    v_ok = [
+        Vendor(
+            name=f"Verified-{i}", registration_number=f"REG-OK-{i}",
+            directors=f'["Director {i}"]', address=f"{i * 10} Independent Ave", source="user_upload",
+        )
+        for i in range(4)
+    ]
+    t_ok = Tender(
+        title="Verified Independent Ownership Tender", department="Dept M", estimated_value=400_000,
+        description="Spec", published_date=date(2025, 1, 10), deadline=date(2025, 2, 10),
+        status="awarded", source="user_upload",
+    )
+    db_session.add_all(v_ok + [t_ok])
+    db_session.flush()
+    for idx, v in enumerate(v_ok):
+        db_session.add(Bid(tender_id=t_ok.id, vendor_id=v.id, bid_amount=390_000 + idx * 15_000, is_winner=(idx == 0), source="user_upload"))
+    db_session.commit()
+
+    r_no = client.post(f"/api/v1/score/{t_no.id}", headers=auth_headers).json()["explanation_json"]
+    assert r_no["detector_availability"]["vendor_relation"]["available"] is False
+    assert r_no["detector_availability"]["vendor_relation"]["ownership_verified"] is False
+    assert r_no["sub_scores"]["vendor_relation"] is None
+
+    r_ok = client.post(f"/api/v1/score/{t_ok.id}", headers=auth_headers).json()["explanation_json"]
+    assert r_ok["detector_availability"]["vendor_relation"]["available"] is True
+    assert r_ok["detector_availability"]["vendor_relation"]["ownership_verified"] is True
+    assert r_ok["sub_scores"]["vendor_relation"] == 0.0
+
+
 def test_audit_chain_verify_tamper_detection_and_repair(
     client: TestClient,
     db_session: Session,

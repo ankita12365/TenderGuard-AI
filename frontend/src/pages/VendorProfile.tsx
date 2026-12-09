@@ -15,6 +15,9 @@ import {
   Shield, Layers, ChevronDown, ChevronUp, ArrowUpDown,
   LayoutGrid, ListFilter, CheckCircle2, SlidersHorizontal, Tag, Filter
 } from "lucide-react";
+import {
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+} from "recharts";
 import { fetchVendor, fetchVendorRelationships, fetchVendorBids, fetchVendors, fetchVendorTenderSimilarity } from "@/services/api";
 import type { VendorSummary, VendorRelationship, VendorBidOut, RiskCategory, TenderSimilarity } from "@/types";
 import RiskBadge from "@/components/RiskBadge";
@@ -523,6 +526,27 @@ export default function VendorProfile() {
     });
   }, [categorizedData]);
 
+  const temporalBidsData = useMemo(() => {
+    const byMonth: Record<string, { month: string; bids: number; wins: number; avgAmountM: number; totalAmt: number }> = {};
+    for (const b of bids) {
+      const m = b.submission_date ? b.submission_date.slice(0, 7) : "Undated";
+      if (!byMonth[m]) byMonth[m] = { month: m, bids: 0, wins: 0, avgAmountM: 0, totalAmt: 0 };
+      byMonth[m].bids += 1;
+      if (b.is_winner) byMonth[m].wins += 1;
+      byMonth[m].totalAmt += Number(b.bid_amount || 0);
+    }
+    return Object.values(byMonth)
+      .filter((x) => x.month !== "Undated")
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .slice(-12)
+      .map((x) => ({
+        month: x.month,
+        Bids: x.bids,
+        Wins: x.wins,
+        AvgBidK: x.bids ? Math.round(x.totalAmt / x.bids / 1000) : 0,
+      }));
+  }, [bids]);
+
   if (loading) return <SkeletonLoader preset="detail" />;
   if (!vendor) return <ErrorBanner message={error ?? "Vendor entity not found."} />;
 
@@ -801,6 +825,35 @@ export default function VendorProfile() {
               Scores between 1,500–2,500 suggest moderate concentration (potential market allocation). 
               Scores above 2,500 signal high concentration warranting investigation for bid-rigging patterns.
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* Temporal Bidding Patterns */}
+      {temporalBidsData.length > 0 && (
+        <div className="card-elevated p-5 space-y-3 relative z-10">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-surface-800 dark:text-navy-100">
+                Temporal Bidding &amp; Win Frequency Patterns
+              </h2>
+              <p className="text-xs text-surface-400 dark:text-navy-500">
+                Monthly bid participation vs. contract awards across observed submission dates
+              </p>
+            </div>
+          </div>
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={temporalBidsData} margin={{ top: 6, right: 12, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
+                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Bar dataKey="Bids" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Wins" fill="#10b981" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
       )}

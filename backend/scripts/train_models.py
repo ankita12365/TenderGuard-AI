@@ -462,6 +462,160 @@ def evaluate_full_bid_relational_regime() -> dict:
         return {"available": False, "reason": str(exc)}
 
 
+def evaluate_independent_hybrid_collusion_corpus(cal_clf, seed: int = SEED + 999) -> dict:
+    """
+    Evaluate Standalone Award-Only ML vs Full Hybrid+Graph Collusion Detection
+    on an independent 300-tender synthetic multi-bid + VendorRelationship dataset.
+    Demonstrates why graph/relational detectors are required for collusion recall.
+    """
+    from collections import defaultdict, deque
+    from app.core.risk_policy import compute_hybrid_risk_score
+    from app.services.ml import VendorRelationshipDetector, CoverBiddingDetector, ComplementaryBiddingDetector
+
+    rng = np.random.default_rng(seed)
+    rel_det = VendorRelationshipDetector()
+    cov_det = CoverBiddingDetector()
+    cmp_det = ComplementaryBiddingDetector()
+
+    cat_hist: dict[str, list[float]] = defaultdict(list)
+    dept_win_q: dict[str, deque] = defaultdict(lambda: deque(maxlen=100))
+    prior_bidder_tenders: dict[int, set[int]] = defaultdict(set)
+
+    y_true: list[int] = []
+    a_types: list[str] = []
+    ml_probs: list[float] = []
+    hybrid_probs: list[float] = []
+
+    base_vendor_pool = list(range(1000, 1060))
+    collusion_cliques = [
+        [2001, 2002, 2003],
+        [2011, 2012, 2013],
+        [2021, 2022, 2023],
+    ]
+
+    scenarios_seq = (["none"] * 150) + (["vendor_collusion"] * 75) + (["price_outlier"] * 75)
+    rng.shuffle(scenarios_seq)
+
+    for idx, atype in enumerate(scenarios_seq):
+        tid = 900_000 + idx
+        cat = "it_services" if idx % 2 == 0 else "construction"
+        dept = f"Dept_{idx % 4}"
+        est = float(rng.uniform(250_000, 2_000_000))
+
+        if atype == "none":
+            bidders = [int(v) for v in rng.choice(base_vendor_pool, size=4, replace=False)]
+            win_amt = est * float(rng.uniform(0.90, 1.02))
+            bids = [
+                {"tender_id": tid, "vendor_id": bidders[0], "bid_amount": win_amt, "is_winner": True},
+                {"tender_id": tid, "vendor_id": bidders[1], "bid_amount": win_amt * float(rng.uniform(1.06, 1.14)), "is_winner": False},
+                {"tender_id": tid, "vendor_id": bidders[2], "bid_amount": win_amt * float(rng.uniform(1.15, 1.24)), "is_winner": False},
+                {"tender_id": tid, "vendor_id": bidders[3], "bid_amount": win_amt * float(rng.uniform(1.25, 1.38)), "is_winner": False},
+            ]
+            rels: list[dict] = []
+        elif atype == "vendor_collusion":
+            clique = collusion_cliques[idx % len(collusion_cliques)]
+            bidders = list(clique) + [int(rng.choice(base_vendor_pool))]
+            win_amt = est * float(rng.uniform(0.95, 1.03))
+            # Competing clique members submit cover bids just above winner
+            bids = [
+                {"tender_id": tid, "vendor_id": bidders[0], "bid_amount": win_amt, "is_winner": True},
+                {"tender_id": tid, "vendor_id": bidders[1], "bid_amount": win_amt * float(rng.uniform(1.01, 1.025)), "is_winner": False},
+                {"tender_id": tid, "vendor_id": bidders[2], "bid_amount": win_amt * float(rng.uniform(1.015, 1.035)), "is_winner": False},
+                {"tender_id": tid, "vendor_id": bidders[3], "bid_amount": win_amt * float(rng.uniform(1.18, 1.30)), "is_winner": False},
+            ]
+            rels = [
+                {"vendor_a_id": bidders[0], "vendor_b_id": bidders[1], "relationship_type": "shared_director", "confidence_score": 0.94},
+                {"vendor_a_id": bidders[0], "vendor_b_id": bidders[2], "relationship_type": "shared_address", "confidence_score": 0.90},
+            ]
+        else:
+            bidders = [int(v) for v in rng.choice(base_vendor_pool, size=4, replace=False)]
+            win_amt = est * float(rng.uniform(0.28, 0.42))
+            bids = [
+                {"tender_id": tid, "vendor_id": bidders[0], "bid_amount": win_amt, "is_winner": True},
+                {"tender_id": tid, "vendor_id": bidders[1], "bid_amount": est * 1.05, "is_winner": False},
+                {"tender_id": tid, "vendor_id": bidders[2], "bid_amount": est * 1.15, "is_winner": False},
+                {"tender_id": tid, "vendor_id": bidders[3], "bid_amount": est * float(rng.uniform(2.5, 3.6)), "is_winner": False},
+            ]
+            rels = []
+
+        amounts = [b["bid_amount"] for b in bids]
+        cat_med = float(np.median(cat_hist[cat])) if len(cat_hist[cat]) >= 3 else win_amt
+        cat_std = (float(np.std(cat_hist[cat])) or 1.0) if len(cat_hist[cat]) >= 3 else 1.0
+        wr, hhi, rot = compute_dept_history_metrics(dept_win_q[dept], bidders[0])
+        base_f = build_feature_vector(
+            winning_amount=win_amt, min_bid=min(amounts), max_bid=max(amounts),
+            bid_count=len(bids), bid_spread=max(amounts) - min(amounts),
+            win_rate_dept=wr, category_median=cat_med, category_std=cat_std,
+            historical_concentration=hhi, bid_rotation_frequency=rot,
+        )
+        x_row = pd.DataFrame([base_f])[FEATURE_COLS]
+        ml_prob = float(np.clip(cal_clf.predict_proba(x_row)[0, 1], 0.0, 1.0))
+        ml_score = ml_prob * 100.0
+
+        rel_score, _ = rel_det.score(bidders, rels)
+        cov_score, _ = cov_det.score(bids)
+        cmp_score, _ = cmp_det.score(bids)
+        rel_feats = compute_relational_features(bidders, prior_bidder_tenders, rels)
+
+        rel_graph = 100.0 * (
+            0.35 * rel_feats["vendor_relationship_evidence"]
+            + 0.25 * rel_feats["co_bidding_frequency"]
+            + 0.20 * rel_feats["jaccard_similarity"]
+            + 0.20 * rel_feats["community_density"]
+        )
+        corroborated_rel = min(100.0, rel_score + 0.50 * max(cov_score, cmp_score)) if rel_score >= 45.0 else rel_score
+        relational_sig = max(
+            corroborated_rel,
+            rel_graph,
+            0.55 * cov_score + 0.45 * cmp_score if (cov_score >= 55.0 or cmp_score >= 55.0) else 0.0,
+        )
+        sub_s = {
+            "vendor_relation": rel_score,
+            "collusion_emergence": 0.0,
+            "cover_bidding": cov_score,
+            "complementary_bidding": cmp_score,
+        }
+        hybrid_score, _ = compute_hybrid_risk_score(ml_score, relational_sig, sub_s, rel_feats)
+
+        y_true.append(0 if atype == "none" else 1)
+        a_types.append(atype)
+        ml_probs.append(ml_prob)
+        hybrid_probs.append(hybrid_score / 100.0)
+
+        # Update history strictly chronologically after evaluating tender
+        cat_hist[cat].append(win_amt)
+        dept_win_q[dept].append(bidders[0])
+        for vid in bidders:
+            prior_bidder_tenders[vid].add(tid)
+
+    y_arr = np.array(y_true)
+    anom_arr = np.array(a_types)
+
+    def _summarize(probs: list[float]) -> dict:
+        p = np.clip(np.array(probs), 1e-6, 1 - 1e-6)
+        pred = (p >= 0.50).astype(int)
+        tn, fp, fn, tp = confusion_matrix(y_arr, pred, labels=[0, 1]).ravel()
+        return {
+            "accuracy": round(float((tp + tn) / len(y_arr)), 4),
+            "precision": round(float(precision_score(y_arr, pred, zero_division=0)), 4),
+            "recall": round(float(recall_score(y_arr, pred, zero_division=0)), 4),
+            "f1_score": round(float(f1_score(y_arr, pred, zero_division=0)), 4),
+            "roc_auc": round(float(roc_auc_score(y_arr, p)), 4),
+            "pr_auc": round(float(average_precision_score(y_arr, p)), 4),
+            "vendor_collusion_recall": round(float(pred[anom_arr == "vendor_collusion"].mean()), 4),
+            "price_outlier_recall": round(float(pred[anom_arr == "price_outlier"].mean()), 4),
+            "normal_false_positive_rate": round(float(pred[anom_arr == "none"].mean()), 4),
+            "confusion_matrix": {"TN": int(tn), "FP": int(fp), "FN": int(fn), "TP": int(tp)},
+        }
+
+    return {
+        "seed": seed,
+        "total_tenders": len(y_true),
+        "standalone_award_ml": _summarize(ml_probs),
+        "hybrid_graph_system": _summarize(hybrid_probs),
+    }
+
+
 def train(save: bool = True) -> dict:
     logger.info("TenderGuard AI — ML Training Pipeline (%s)", MODEL_VERSION)
 
@@ -553,30 +707,36 @@ def train(save: bool = True) -> dict:
     xgb_clf.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
     xgb_uncal_metrics = evaluate_model("XGBoost-Uncalibrated", xgb_clf, X_test, y_test)
 
-    # Calibrate on independent validation split (compare sigmoid vs isotonic by val Brier + ECE)
+    # Split validation chronologically into calibration-fitting (val_fit) and
+    # independent calibration/threshold evaluation (val_eval) so calibration
+    # selection and threshold tuning never evaluate on their fitting data.
+    val_mid = len(X_val) // 2
+    X_val_fit, y_val_fit = X_val.iloc[:val_mid], y_val.iloc[:val_mid]
+    X_val_eval, y_val_eval = X_val.iloc[val_mid:], y_val.iloc[val_mid:]
+
     cal_candidates = {}
     for method in ("sigmoid", "isotonic"):
         cal = CalibratedClassifierCV(xgb_clf, method=method, cv="prefit")
-        cal.fit(X_val, y_val)
-        val_prob_m = np.clip(cal.predict_proba(X_val)[:, 1], 1e-6, 1 - 1e-6)
-        val_cal = compute_calibration_metrics(y_val.values, val_prob_m)
-        cal_candidates[method] = (cal, val_cal, val_prob_m)
+        cal.fit(X_val_fit, y_val_fit)
+        val_eval_prob_m = np.clip(cal.predict_proba(X_val_eval)[:, 1], 1e-6, 1 - 1e-6)
+        val_eval_cal = compute_calibration_metrics(y_val_eval.values, val_eval_prob_m)
+        cal_candidates[method] = (cal, val_eval_cal, val_eval_prob_m)
 
     best_cal_method = min(
         cal_candidates,
         key=lambda m: (cal_candidates[m][1]["brier_score"], cal_candidates[m][1]["ece"]),
     )
-    cal_clf, val_cal_metrics, best_val_prob = cal_candidates[best_cal_method]
+    cal_clf, val_cal_metrics, best_val_eval_prob = cal_candidates[best_cal_method]
     logger.info(
-        "Selected calibration method '%s' (val Brier=%.4f, val ECE=%.4f)",
-        best_cal_method, val_cal_metrics["brier_score"], val_cal_metrics["ece"],
+        "Selected calibration method '%s' on independent val_eval (fit=%d, eval=%d, Brier=%.4f, ECE=%.4f)",
+        best_cal_method, len(X_val_fit), len(X_val_eval), val_cal_metrics["brier_score"], val_cal_metrics["ece"],
     )
 
-    # Validate decision thresholds on validation data
-    threshold_analysis = _tune_thresholds_on_val(y_val, best_val_prob)
+    # Validate decision thresholds strictly on independent val_eval data
+    threshold_analysis = _tune_thresholds_on_val(y_val_eval, best_val_eval_prob)
     val_opt_thresh = threshold_analysis["val_f1_optimal_threshold"]
     logger.info(
-        "Validation threshold tuning: default=0.50, F1-optimal=%.3f (val F1=%.4f), Youden=%.3f",
+        "Validation threshold tuning (val_eval): default=0.50, F1-optimal=%.3f (val F1=%.4f), Youden=%.3f",
         val_opt_thresh, threshold_analysis["val_f1_at_optimal"], threshold_analysis["val_youden_threshold"],
     )
 
@@ -662,6 +822,8 @@ def train(save: bool = True) -> dict:
 
     # Track B: Separate full-bid & vendor-relationship evaluation on PostgreSQL corpus
     full_bid_relational_eval = evaluate_full_bid_relational_regime()
+    # Track C: Independent 300-tender hybrid/graph collusion evaluation
+    independent_hybrid_eval = evaluate_independent_hybrid_collusion_corpus(cal_clf)
 
     if save:
         bundle = {
@@ -726,6 +888,11 @@ def train(save: bool = True) -> dict:
         "ablation_auc_without_feature": {k: v["roc_auc"] for k, v in ablation_results.items()},
         "calibration": {
             "method": best_cal_method,
+            "calibration_split": {
+                "val_fit_count": int(len(X_val_fit)),
+                "val_eval_count": int(len(X_val_eval)),
+                "note": "Calibrator fitted on val_fit and evaluated/selected on independent chronological val_eval.",
+            },
             "validation_metrics": val_cal_metrics,
             "test_before_calibration": test_cal_before,
             "test_after_calibration": test_cal_after,
@@ -754,6 +921,7 @@ def train(save: bool = True) -> dict:
         },
         "per_anomaly_evaluation": per_anomaly_eval,
         "full_bid_relational_evaluation": full_bid_relational_eval,
+        "independent_hybrid_collusion_evaluation": independent_hybrid_eval,
         "investigation_findings": {
             "vendor_collusion_zero_recall_award_only": (
                 "In the award-only labeled_dataset.csv (derived from GeBIZ), vendor_collusion rows "

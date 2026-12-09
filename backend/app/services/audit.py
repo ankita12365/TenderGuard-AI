@@ -185,9 +185,32 @@ def repair_chain(db: Session) -> dict[str, Any]:
 
 
 def seed_demo_audit_chain(db: Session) -> int:
-    """Seeds genesis and initial verifiable audit events if table is empty."""
-    if db.query(AuditLog).count() > 0:
-        return db.query(AuditLog).count()
+    """
+    Seeds genesis and initial verifiable audit events if table is empty.
+    
+    SECURITY: Only seeds demo data when BOTH conditions are met:
+    1. DEMO_MODE=true (non-production environment)
+    2. Audit log table is completely empty
+    
+    This prevents production environments from ever receiving synthetic audit records.
+    """
+    from app.core.config import settings
+    
+    # CRITICAL: Refuse to seed in production or when DEMO_MODE is disabled
+    if settings.ENVIRONMENT.lower() == "production" or not settings.DEMO_MODE:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.warning(
+            "seed_demo_audit_chain() called in production or with DEMO_MODE=false. "
+            "Refusing to create synthetic audit records. "
+            f"ENVIRONMENT={settings.ENVIRONMENT}, DEMO_MODE={settings.DEMO_MODE}"
+        )
+        return 0
+    
+    # Only seed if table is completely empty
+    existing_count = db.query(AuditLog).count()
+    if existing_count > 0:
+        return existing_count
 
     events = [
         ("SYSTEM_INIT", "system", 1, "security_officer", "Genesis Block: TenderGuard AI Ledger Initialized"),
@@ -203,9 +226,14 @@ def seed_demo_audit_chain(db: Session) -> int:
         ("INVESTIGATION_NOTE", "tender", 1, "system_reviewer", "Supporting corporate shareholding documents requested"),
     ]
 
+    # SECURITY: Mark all demo audit records as synthetic
     for action, etype, eid, actor, detail in events:
-        record_event(action, etype, eid, actor, detail, db)
-
+        entry = record_event(action, etype, eid, actor, detail, db)
+        if entry and hasattr(entry, 'is_synthetic'):
+            entry.is_synthetic = True
+    
+    db.commit()
+    
     return len(events)
 
 

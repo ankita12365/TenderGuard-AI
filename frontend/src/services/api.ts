@@ -2,6 +2,7 @@ import axios, { type AxiosError } from "axios";
 import type {
   AuthUser,
   HealthResponse,
+  ModelHealthResponse,
   TenderListItem, TenderRead, TenderCreate,
   RiskAssessment, ScoringConfig, RiskCategory,
   IngestSummary, IngestSheetType, ExplanationResult,
@@ -108,8 +109,9 @@ export const changePasswordApi = (current_password: string, new_password: string
   client.post("/auth/change-password", { current_password, new_password }).then(r => r.data).catch(apiError);
 
 // ─── Health ───────────────────────────────────────────────────────────────────
-export const fetchHealth   = () => client.get<HealthResponse>("/health").then(r => r.data).catch(apiError);
-export const fetchDbHealth = () => client.get<HealthResponse>("/health/db").then(r => r.data).catch(apiError);
+export const fetchHealth      = () => client.get<HealthResponse>("/health").then(r => r.data).catch(apiError);
+export const fetchDbHealth    = () => client.get<HealthResponse>("/health/db").then(r => r.data).catch(apiError);
+export const fetchModelHealth = () => client.get<ModelHealthResponse>("/health/models").then(r => r.data).catch(apiError);
 
 // ─── Tenders ──────────────────────────────────────────────────────────────────
 export const fetchTenders = (skip = 0, limit = 200, category?: string): Promise<TenderListItem[]> =>
@@ -173,6 +175,40 @@ export const fetchModelMetadata = (): Promise<ModelMetadata> =>
 
 export const fetchScenarioValidation = (refresh = false): Promise<any> =>
   client.get("/score/scenario-validation", { params: refresh ? { refresh: true } : {} }).then(r => r.data).catch(apiError);
+
+export const fetchEvaluationLab = (refresh = false): Promise<any> =>
+  client.get("/score/evaluation-lab", { params: refresh ? { refresh: true } : {} }).then(r => r.data).catch(apiError);
+
+export const compareTendersApi = (tenderIds: number[]): Promise<any> =>
+  client.get("/tenders/compare", { params: { tender_ids: tenderIds.join(",") } }).then(r => r.data).catch(apiError);
+
+export const fetchTenderBoqAnalysis = (tenderId: number): Promise<any> =>
+  client.get(`/tenders/${tenderId}/boq-analysis`).then(r => r.data).catch(apiError);
+
+export const fetchTenderLifecycle = (tenderId: number): Promise<any> =>
+  client.get(`/tenders/${tenderId}/lifecycle`).then(r => r.data).catch(apiError);
+
+export const fetchTenderEvidenceTimeline = (tenderId: number): Promise<{ tender_id: number; total_events: number; events: any[] }> =>
+  client.get(`/tenders/${tenderId}/evidence-timeline`).then(r => r.data).catch(apiError);
+
+
+export const updateTenderLifecycle = (tenderId: number, payload: Record<string, unknown>): Promise<any> =>
+  client.patch(`/tenders/${tenderId}/lifecycle`, payload).then(r => r.data).catch(apiError);
+
+export const askInvestigationAssistant = (tenderId: number, question: string): Promise<any> =>
+  client.post(`/tenders/${tenderId}/assistant`, { question }).then(r => r.data).catch(apiError);
+
+export const fetchRiskHeatmap = (months = 6, filters?: { category?: string; status?: string }): Promise<any> =>
+  client.get("/analytics/risk-heatmap", {
+    params: {
+      months,
+      ...(filters?.category && filters.category !== "all" ? { category: filters.category } : {}),
+      ...(filters?.status && filters.status !== "all" ? { status: filters.status } : {}),
+    },
+  }).then(r => r.data).catch(apiError);
+
+export const fetchCollusionTimeline = (params?: { department?: string; start_date?: string; end_date?: string; vendor_ids?: string }): Promise<any> =>
+  client.get("/collusion/timeline", { params }).then(r => r.data).catch(apiError);
 
 // ─── Collusion Network & Graph Exploration ────────────────────────────────────
 export const fetchCollusionGraph = (
@@ -244,6 +280,9 @@ export const downloadTenderPdfReport = async (tenderId: number, filename?: strin
   document.body.removeChild(a);
   window.URL.revokeObjectURL(url);
 };
+
+export const fetchComparativeReport = (tenderIds: number[]): Promise<any> =>
+  client.get("/reports/comparative", { params: { tender_ids: tenderIds.join(",") } }).then(r => r.data).catch(apiError);
 
 // ─── Investigation Queue & Case Workflow ──────────────────────────────────────
 export const fetchReviewQueue = (minRisk = 0, status?: string): Promise<ReviewQueueItem[]> =>

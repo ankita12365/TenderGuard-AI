@@ -3,13 +3,16 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowLeft, RefreshCw, Play, Send, MessageSquare,
-  ExternalLink, FileText, FileDown, Scale, Sliders, CheckCircle2, Sparkles, Filter, AlertTriangle
+  ExternalLink, FileText, FileDown, Scale, Sliders, CheckCircle2, Sparkles, Filter, AlertTriangle,
+  Clock, List
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   fetchTender, fetchTenderRisk, scoreTender, buildLocalExplanation,
   fetchNotes, appendNote, fetchTenderCounterfactual, simulateWhatIfRecalculation,
-  downloadTenderPdfReport, fetchTenders, fetchTenderDocumentSimilarity
+  downloadTenderPdfReport, fetchTenders, fetchTenderDocumentSimilarity,
+  fetchTenderBoqAnalysis, fetchTenderLifecycle, askInvestigationAssistant,
+  fetchTenderEvidenceTimeline
 } from "@/services/api";
 import type {
   TenderRead, RiskAssessment, ExplanationResult, RiskCategory, NoteEntry,
@@ -24,6 +27,9 @@ import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
 import SimilarCases from "@/components/SimilarCases";
 import HowItWorks, { type WorkedExample } from "@/components/HowItWorks";
+import Tabs, { type Tab } from "@/components/Tabs";
+import EvidenceTimeline, { type TimelineEvent } from "@/components/investigation/EvidenceTimeline";
+import BOQAnalysis, { type BOQAnalysisData } from "@/components/investigation/BOQAnalysis";
 import { fadeUp } from "@/lib/motion";
 
 function riskFromScore(s?: number): RiskCategory {
@@ -239,6 +245,28 @@ export default function TenderDetail() {
   const [whatIfRecalc, setWhatIfRecalc] = useState<WhatIfRecalculation | null>(null);
   const [recalculating, setRecalculating] = useState(false);
   const [docSim, setDocSim] = useState<{ matches: any[]; near_duplicates_count: number } | null>(null);
+  const [boqAnalysis, setBoqAnalysis] = useState<any | null>(null);
+  const [lifecycle, setLifecycle] = useState<any | null>(null);
+  const [timelineEvents, setTimelineEvents] = useState<TimelineEvent[]>([]);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [assistantQ, setAssistantQ] = useState("Why was this tender flagged?");
+  const [assistantResp, setAssistantResp] = useState<any | null>(null);
+  const [askingAssistant, setAskingAssistant] = useState(false);
+
+  const askAssistant = async (qText?: string) => {
+    const q = (qText ?? assistantQ).trim();
+    if (!q) return;
+    setAssistantQ(q);
+    setAskingAssistant(true);
+    try {
+      const res = await askInvestigationAssistant(tenderId, q);
+      setAssistantResp(res);
+    } catch {
+      toast.error("Failed to query Investigation Assistant.");
+    } finally {
+      setAskingAssistant(false);
+    }
+  };
 
   const loadData = () => {
     setLoading(true); setError(null);
@@ -260,6 +288,23 @@ export default function TenderDetail() {
           .catch(() => { });
         fetchTenderDocumentSimilarity(tenderId)
           .then(setDocSim)
+          .catch(() => { });
+        fetchTenderBoqAnalysis(tenderId)
+          .then(setBoqAnalysis)
+          .catch(() => { });
+        fetchTenderLifecycle(tenderId)
+          .then(setLifecycle)
+          .catch(() => { });
+        
+        // Load evidence timeline
+        setTimelineLoading(true);
+        fetchTenderEvidenceTimeline(tenderId)
+          .then(res => setTimelineEvents(res.events || []))
+          .catch(() => setTimelineEvents([]))
+          .finally(() => setTimelineLoading(false));
+        
+        askInvestigationAssistant(tenderId, "Why was this tender flagged?")
+          .then(setAssistantResp)
           .catch(() => { });
       })
       .catch(e => setError(e instanceof Error ? e.message : "Failed to load tender."))
@@ -689,6 +734,172 @@ export default function TenderDetail() {
                   </div>
                 </div>
               )}
+
+              {/* BOQ Price Investigation (Feature 4) - Using Full Component */}
+              {boqAnalysis?.available && (
+                <motion.div 
+                  variants={fadeUp}
+                  initial="hidden"
+                  animate="visible"
+                  className="pt-4 border-t border-surface-100 dark:border-navy-700/60"
+                >
+                  <BOQAnalysis data={boqAnalysis as BOQAnalysisData} />
+                </motion.div>
+              )}
+
+              {/* Tender Lifecycle & Cost Overrun Monitoring (Feature 5) */}
+              {lifecycle && (
+                <div className="pt-4 border-t border-surface-100 dark:border-navy-700/60 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">
+                      Tender Lifecycle &amp; Post-Award Cost Monitoring
+                    </p>
+                    <span className={`text-[11px] font-mono font-bold ${lifecycle.cost_overrun_pct >= 15 ? "text-rose-500" : "text-emerald-500"}`}>
+                      Overrun: {lifecycle.cost_overrun_pct}% ({lifecycle.currency} {Number(lifecycle.additional_expenditure || 0).toLocaleString()})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[11px]">
+                    {lifecycle.stages.map((st: any) => (
+                      <div
+                        key={st.stage}
+                        className={`p-2.5 rounded-xl border ${
+                          st.status === "flagged"
+                            ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
+                            : "bg-surface-50 dark:bg-navy-800/60 border-surface-200 dark:border-navy-700"
+                        }`}
+                      >
+                        <p className="font-bold truncate">{st.stage}</p>
+                        <p className="text-[10px] opacity-80 mt-0.5">{st.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-surface-500 dark:text-navy-400">{lifecycle.disclaimer}</p>
+                </div>
+              )}
+
+              {/* Evidence-Grounded Investigation Assistant (Feature 6) */}
+              <div className="pt-4 border-t border-surface-100 dark:border-navy-700/60 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">
+                    Investigation Assistant (DB &amp; Detector Grounded Only)
+                  </p>
+                  <span className="text-[10px] font-mono text-emerald-500">Verified Evidence Mode</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    "Why was this tender flagged?",
+                    "What are the data limitations?",
+                    "Any BOQ item anomalies?",
+                    "Recommended next actions?",
+                  ].map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => askAssistant(q)}
+                      className="text-[11px] px-2.5 py-1 rounded-full bg-surface-100 dark:bg-navy-800 hover:bg-indigo-500/15 hover:text-indigo-500 border border-surface-200 dark:border-navy-700 transition-colors"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={assistantQ}
+                    onChange={(e) => setAssistantQ(e.target.value)}
+                    placeholder="Ask a question grounded in tender records..."
+                    className="input flex-1 text-xs py-1.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => askAssistant()}
+                    disabled={askingAssistant}
+                    className="btn-primary text-xs px-3 py-1.5"
+                  >
+                    {askingAssistant ? "Querying…" : "Ask"}
+                  </button>
+                </div>
+                {assistantResp && (
+                  <div className="p-3.5 rounded-xl bg-indigo-500/5 border border-indigo-500/20 text-xs space-y-2">
+                    <p className="text-surface-800 dark:text-navy-100 leading-relaxed">{assistantResp.answer}</p>
+                    {assistantResp.supporting_records && (
+                      <p className="text-[10px] font-mono text-surface-500">
+                        Supporting DB records: Tender #{assistantResp.supporting_records.tender_id} · Bids [{assistantResp.supporting_records.bid_ids?.join(", ")}] · Relationships [{assistantResp.supporting_records.relationship_ids?.join(", ") || "none"}] · BOQ Items: {assistantResp.supporting_records.boq_items_count}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Chronological Evidence Timeline */}
+              {(() => {
+                const events: Array<{ date: string; label: string; detail: string; tone: string }> = [];
+                if (tender.published_date) {
+                  events.push({
+                    date: tender.published_date.slice(0, 10),
+                    label: "Tender Published",
+                    detail: `${tender.department || "Department"} published notice (${tender.currency} ${Number(tender.estimated_value || 0).toLocaleString()}).`,
+                    tone: "bg-indigo-500",
+                  });
+                }
+                if (tender.deadline) {
+                  events.push({
+                    date: tender.deadline.slice(0, 10),
+                    label: "Submission Deadline",
+                    detail: `Bidding window closed for ${(tender as any).bids?.length ?? 0} participant(s).`,
+                    tone: "bg-amber-500",
+                  });
+                }
+                const bidsArr: any[] = (tender as any).bids || [];
+                bidsArr.forEach((b) => {
+                  const dt = (b.submission_date || b.created_at || "").slice(0, 10);
+                  if (dt) {
+                    events.push({
+                      date: dt,
+                      label: b.is_winner ? "Winning Bid Submitted" : "Bid Submitted",
+                      detail: `${b.vendor_name || `Vendor #${b.vendor_id}`}: ${tender.currency} ${Number(b.bid_amount || 0).toLocaleString()}`,
+                      tone: b.is_winner ? "bg-emerald-500" : "bg-surface-400",
+                    });
+                  }
+                });
+                if (ra?.scored_at) {
+                  events.push({
+                    date: ra.scored_at.slice(0, 10),
+                    label: `Risk Assessment (${ra.risk_category.toUpperCase()})`,
+                    detail: `Composite score ${(Number(ra.risk_score) <= 1 ? Number(ra.risk_score) * 100 : Number(ra.risk_score)).toFixed(1)}/100 via ${ra.model_version}.`,
+                    tone: "bg-rose-500",
+                  });
+                }
+                if (lifecycle?.amendment_count > 0 || lifecycle?.delay_days > 0) {
+                  events.push({
+                    date: (tender.updated_at || tender.created_at || new Date().toISOString()).slice(0, 10),
+                    label: "Post-Award Execution Update",
+                    detail: `${lifecycle.amendment_count} amendment(s), ${lifecycle.delay_days} delay days, ${lifecycle.cost_overrun_pct}% cost variance.`,
+                    tone: "bg-purple-500",
+                  });
+                }
+                events.sort((a, b) => a.date.localeCompare(b.date));
+                if (!events.length) return null;
+                return (
+                  <div className="pt-4 border-t border-surface-100 dark:border-navy-700/60 space-y-2.5">
+                    <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">
+                      Chronological Evidence Timeline ({events.length} Events)
+                    </p>
+                    <div className="space-y-2 pl-3 border-l-2 border-indigo-500/30">
+                      {events.map((ev, idx) => (
+                        <div key={idx} className="relative pl-3 text-xs">
+                          <span className={`absolute -left-[19px] top-1.5 w-2.5 h-2.5 rounded-full ${ev.tone} ring-2 ring-white dark:ring-navy-900`} />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[11px] text-indigo-500 font-bold">{ev.date}</span>
+                            <span className="font-semibold text-surface-900 dark:text-white">{ev.label}</span>
+                          </div>
+                          <p className="text-[11px] text-surface-500 dark:text-navy-400">{ev.detail}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Methodology panels */}
               <div className="pt-4 border-t border-surface-100 dark:border-navy-700/60 space-y-2.5">

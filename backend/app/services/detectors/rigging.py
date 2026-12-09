@@ -125,13 +125,36 @@ class BidRotationDetector:
         else:
             regularity = 0.0
 
+        # Exact deterministic permutation significance test on the observed winner sequence
+        p_value = 1.0
+        if best_cycle_period > 0 and len(seq) >= 4:
+            import random
+            rng = random.Random(42)
+            seq_copy = list(seq)
+            n_perms = 200
+            exceed_count = 0
+            for _ in range(n_perms):
+                rng.shuffle(seq_copy)
+                perm_matches = sum(
+                    1 for idx in range(best_cycle_period, len(seq_copy))
+                    if seq_copy[idx] == seq_copy[idx - best_cycle_period]
+                )
+                perm_rate = perm_matches / max(1, len(seq_copy) - best_cycle_period)
+                if perm_rate >= best_cycle_score:
+                    exceed_count += 1
+            p_value = round((exceed_count + 1) / (n_perms + 1), 4)
+
+        statistically_significant = bool(best_cycle_period > 0 and len(seq) >= 6 and p_value <= 0.10)
+
         # Calculate composite rotation score (0 - 100)
         score = 0.0
         if best_cycle_period > 0 and best_cycle_score >= 0.4:
-            # Strong periodic cycle
-            score = 65.0 + (best_cycle_score * 35.0)
-        elif concentration > 0.75 and n_unique in (2, 3) and len(seq) >= 6:
-            # Alternating cohort
+            base_s = 65.0 + (best_cycle_score * 35.0)
+            # Dampen when sequence is too small or permutation p-value is non-significant
+            if len(seq) >= 6 and p_value > 0.15:
+                base_s *= 0.60
+            score = base_s
+        elif concentration > 0.75 and n_unique in (2, 3) and len(seq) >= 6 and regularity >= 0.65:
             score = 50.0 + (regularity * 40.0)
         elif concentration > 0.6 and regularity > 0.5:
             score = 30.0 + (regularity * 35.0)
@@ -143,9 +166,14 @@ class BidRotationDetector:
             "period": best_cycle_period if best_cycle_period > 0 else None,
             "cycle_match_rate": round(best_cycle_score, 3),
             "regularity_index": round(max(0.0, regularity), 3),
+            "p_value": p_value,
+            "statistically_significant": statistically_significant,
+            "minimum_sample_met": len(seq) >= 6,
             "analyzed_tenders": len(seq),
+            "winner_sequence": seq[-12:],
             "cohort_vendor_ids": unique_vendors[:4],
             "concentration": round(concentration, 3),
+            "caveat": "A recurring pattern is an investigative signal, not conclusive proof of collusion.",
         }
 
 

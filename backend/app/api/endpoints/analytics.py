@@ -415,3 +415,114 @@ def get_market_concentration_hhi(
 
     out.sort(key=lambda x: (-x["hhi"], -x["total_awards"]))
     return out[:limit]
+
+
+@router.get("/risk-heatmap")
+def get_procurement_risk_heatmap(
+    months: int = Query(6, ge=2, le=24),
+    category: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: TokenPayload = Depends(get_current_user),
+) -> dict:
+    """
+    Interactive Department × Month Procurement Risk Heatmap.
+    Includes tender_count and scored coverage_pct per cell so small departments
+    are not misleadingly compared against high-volume departments.
+    """
+    from collections import Counter, defaultdict
+
+    q = db.query(Tender)
+    if category and category.lower() != "all":
+        q = q.filter(Tender.category == category.lower())
+    if status and status.lower() != "all":
+        q = q.filter(Tender.status == status.lower())
+    tenders = q.all()
+    if not tenders:
+        return {"months": [], "departments": [], "cells": []}
+
+    # Winner lookup per tender
+    win_rows = (
+        db.query(Bid.tender_id, Vendor.name)
+        .join(Vendor, Vendor.id == Bid.vendor_id)
+        .filter(Bid.is_winner == True)  # noqa: E712
+        .all()
+    )
+    winner_by_tid = {tid: vname for tid, vname in win_rows}
+
+    cell_tenders: dict[tuple[str, str], list[Tender]] = defaultdict(list)
+    all_months: set[str] = set()
+    all_depts: set[str] = set()
+
+    for t in tenders:
+        dt = t.published_date or t.created_at
+        if not dt:
+            continue
+        m_key = dt.strftime("%Y-%m")
+        dept_key = t.department or "Unspecified"
+        all_months.add(m_key)
+        all_depts.add(dept_key)
+        cell_tenders[(dept_key, m_key)].append(t)
+
+    sorted_months = sorted(all_months)[-months:]
+    # Sort departments by total tender count desc (top 12 active departments)
+    dept_totals = Counter()
+    for (d, m), lst in cell_tenders.items():
+        if m in sorted_months:
+            dept_totals[d] += len(lst)
+    sorted_depts = [d for d, _ in dept_totals.most_common(12)]
+
+    cells = []
+    for d in sorted_depts:
+        for m in sorted_months:
+            lst = cell_tenders.get((d, m), [])
+            if not lst:
+                continue
+            scored = [t for t in lst if t.risk_score is not None]
+            scores_100 = [float(t.risk_score * 100.0 if t.risk_score <= 1.0 else t.risk_score) for t in scored]
+            avg_score = round(sum(scores_100) / len(scores_100), 1) if scores_100 else None
+            flagged_val = sum(
+                float(t.estimated_value or 0.0)
+                for t in scored
+                if (t.risk_score * 100.0 if t.risk_score <= 1.0 else t.risk_score) >= 51.0
+            )
+            factor_cnt: Counter = Counter()
+            for t in lst:
+                if t.anomaly_flags:
+                    try:
+                        for fl in json.loads(t.anomaly_flags):
+                            factor_cnt[fl] += 1
+                    except Exception:
+                        pass
+            contrib_vendors = sorted({winner_by_tid[t.id] for t in lst if t.id in winner_by_tid})[:6]
+            top_t = sorted(
+                lst,
+                key=lambda x: -(float(x.risk_score or 0.0)),
+            )[:5]
+            cells.append({
+                "department": d,
+                "month": m,
+                "avg_risk_score": avg_score,
+                "tender_count": len(lst),
+                "scored_count": len(scored),
+                "coverage_pct": round((len(scored) / len(lst)) * 100.0, 1),
+                "flagged_contract_value": round(flagged_val, 2),
+                "dominant_factors": [k for k, _ in factor_cnt.most_common(3)],
+                "contributing_vendors": contrib_vendors,
+                "tenders": [
+                    {
+                        "tender_id": x.id,
+                        "title": x.title,
+                        "risk_score": round(float(x.risk_score * 100.0 if x.risk_score <= 1.0 else x.risk_score), 1) if x.risk_score is not None else None,
+                        "estimated_value": x.estimated_value,
+                        "winner_name": winner_by_tid.get(x.id),
+                    }
+                    for x in top_t
+                ],
+            })
+
+    return {
+        "months": sorted_months,
+        "departments": sorted_depts,
+        "cells": cells,
+    }

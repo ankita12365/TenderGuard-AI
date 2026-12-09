@@ -7,7 +7,7 @@ import { Cpu, CheckCircle2, Sliders, BarChart3, Scale, Info, RefreshCw } from "l
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell,
 } from "recharts";
-import { fetchModelMetadata, fetchScenarioValidation, simulateWhatIfRecalculation } from "@/services/api";
+import { fetchModelMetadata, fetchScenarioValidation, fetchEvaluationLab, simulateWhatIfRecalculation } from "@/services/api";
 import type { WhatIfRecalculation } from "@/types";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import ErrorBanner from "@/components/ErrorBanner";
@@ -17,6 +17,7 @@ const BAR_COLORS = ["#6366f1", "#8b5cf6", "#ec4899", "#f59e0b", "#10b981", "#06b
 export default function ModelStudio() {
   const [meta, setMeta] = useState<any>(null);
   const [scenarioReport, setScenarioReport] = useState<any>(null);
+  const [evalLab, setEvalLab] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,12 +40,14 @@ export default function ModelStudio() {
     try {
       setLoading(true);
       setError(null);
-      const [data, scRep] = await Promise.all([
+      const [data, scRep, labRep] = await Promise.all([
         fetchModelMetadata(),
         fetchScenarioValidation().catch(() => null),
+        fetchEvaluationLab().catch(() => null),
       ]);
       setMeta(data);
       setScenarioReport(scRep);
+      setEvalLab(labRep);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load model metadata");
     } finally {
@@ -331,6 +334,52 @@ export default function ModelStudio() {
                       {" → "}
                       <span className="font-mono text-indigo-500">{(s.actual_signals || []).join(", ") || "none"}</span>
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Advanced Evaluation Laboratory (300 Challenging Scenarios - Feature 7) */}
+      {evalLab && Array.isArray(evalLab.categories) && (
+        <div className="card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Scale size={18} className="text-indigo-500" />
+              <h2 className="text-base font-bold text-surface-900 dark:text-white">
+                Advanced Evaluation Laboratory ({evalLab.total_passed}/{evalLab.total_scenarios} Passed · Synthetic Stress Test)
+              </h2>
+            </div>
+            {evalLab.classification_summary && (
+              <span className="text-xs font-mono text-emerald-500 font-semibold">
+                Prec {evalLab.classification_summary.precision} · Rec {evalLab.classification_summary.recall} · F1 {evalLab.classification_summary.f1_score} · FPR {evalLab.classification_summary.false_positive_rate}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-surface-500 dark:text-navy-400">
+            {evalLab.note} (Seed: {evalLab.seed} · Total latency: {evalLab.total_elapsed_ms} ms)
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-surface-200 dark:border-navy-700 text-left text-surface-500">
+                  <th className="py-2 pr-3">Edge-Case Category</th>
+                  <th className="py-2 px-2">Purpose</th>
+                  <th className="py-2 px-2">Passed</th>
+                  <th className="py-2 px-2">TP / TN / FP / FN</th>
+                  <th className="py-2 pl-2">Time (ms)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-navy-800">
+                {evalLab.categories.map((c: any) => (
+                  <tr key={c.category}>
+                    <td className="py-2 pr-3 font-mono font-semibold text-surface-900 dark:text-white">{c.category}</td>
+                    <td className="py-2 px-2 text-surface-600 dark:text-navy-300">{c.purpose}</td>
+                    <td className="py-2 px-2 font-mono font-bold text-emerald-500">{c.passed}/{c.scenarios_run}</td>
+                    <td className="py-2 px-2 font-mono">{c.TP} / {c.TN} / {c.FP} / {c.FN}</td>
+                    <td className="py-2 pl-2 font-mono">{c.elapsed_ms}</td>
                   </tr>
                 ))}
               </tbody>

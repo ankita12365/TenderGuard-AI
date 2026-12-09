@@ -1,19 +1,23 @@
 {
-  "generated_at": "2026-12-06T14:12:32.471375+00:00",
+  "generated_at": "2026-12-06T15:03:28.581863+00:00",
   "total_scenarios": 10,
   "passed_scenarios": 10,
   "failed_scenarios": 0,
   "pass_rate": 1.0,
+  "severity_exact_accuracy": 0.6,
+  "false_positive_checks_passed": 10,
   "scenarios": [
     {
       "file": "01_Normal_Competition.xlsx",
       "passed": true,
+      "severity_exact_match": true,
+      "false_positive_passed": true,
       "expected_risk": "low",
       "actual_risk": "low",
       "expected_signals": [],
       "actual_signals": [],
-      "composite_score": 8.87,
-      "ml_model_score": 8.87,
+      "composite_score": 9.5,
+      "ml_model_score": 9.5,
       "statistical_risk_score": 3.47,
       "graph_risk_score": 0.0,
       "sub_scores": {
@@ -29,7 +33,11 @@
       "tenders_imported": 1,
       "quarantined_rows": 0,
       "ingest_summary": {
-        "accepted": 0,
+        "accepted": 9,
+        "accepted_tenders": 1,
+        "accepted_vendors": 4,
+        "accepted_bids": 4,
+        "accepted_relationships": 0,
         "quarantined": 0
       },
       "notes": "Healthy 4-bidder spread (~18% range) with independent vendors."
@@ -37,6 +45,8 @@
     {
       "file": "02_Price_Anomaly.xlsx",
       "passed": true,
+      "severity_exact_match": false,
+      "false_positive_passed": true,
       "expected_risk": "high",
       "actual_risk": "critical",
       "expected_signals": [
@@ -62,7 +72,11 @@
       "tenders_imported": 1,
       "quarantined_rows": 0,
       "ingest_summary": {
-        "accepted": 0,
+        "accepted": 9,
+        "accepted_tenders": 1,
+        "accepted_vendors": 4,
+        "accepted_bids": 4,
+        "accepted_relationships": 0,
         "quarantined": 0
       },
       "notes": "Severe underbid ($950k vs $4.5M estimate) and extreme outlier ($14.2M)."
@@ -70,6 +84,8 @@
     {
       "file": "03_Repeated_Winner.xlsx",
       "passed": true,
+      "severity_exact_match": false,
+      "false_positive_passed": true,
       "expected_risk": "high",
       "actual_risk": "critical",
       "expected_signals": [
@@ -97,7 +113,11 @@
       "tenders_imported": 5,
       "quarantined_rows": 0,
       "ingest_summary": {
-        "accepted": 0,
+        "accepted": 23,
+        "accepted_tenders": 5,
+        "accepted_vendors": 3,
+        "accepted_bids": 15,
+        "accepted_relationships": 0,
         "quarantined": 0
       },
       "notes": "Single vendor wins 5/5 consecutive departmental contracts (100% concentration)."
@@ -105,6 +125,8 @@
     {
       "file": "04_Bid_Rotation.xlsx",
       "passed": true,
+      "severity_exact_match": true,
+      "false_positive_passed": true,
       "expected_risk": "high",
       "actual_risk": "high",
       "expected_signals": [
@@ -114,8 +136,8 @@
         "bid_rotation",
         "complementary_bidding"
       ],
-      "composite_score": 52.41,
-      "ml_model_score": 14.63,
+      "composite_score": 52.7,
+      "ml_model_score": 15.79,
       "statistical_risk_score": 48.86,
       "graph_risk_score": 100.0,
       "sub_scores": {
@@ -131,7 +153,11 @@
       "tenders_imported": 6,
       "quarantined_rows": 0,
       "ingest_summary": {
-        "accepted": 0,
+        "accepted": 27,
+        "accepted_tenders": 6,
+        "accepted_vendors": 3,
+        "accepted_bids": 18,
+        "accepted_relationships": 0,
         "quarantined": 0
       },
       "notes": "Strict A-B-C-A-B-C cyclical winning sequence across 6 tenders."
@@ -139,6 +165,8 @@
     {
       "file": "05_Cover_Bidding.xlsx",
       "passed": true,
+      "severity_exact_match": false,
+      "false_positive_passed": true,
       "expected_risk": "high",
       "actual_risk": "critical",
       "expected_signals": [
@@ -149,7 +177,7 @@
         "complementary_bidding"
       ],
       "composite_score": 90.0,
-      "ml_model_score": 3.46,
+      "ml_model_score": 3.87,
       "statistical_risk_score": 60.27,
       "graph_risk_score": 0.0,
       "sub_scores": {
@@ -165,7 +193,11 @@
       "tenders_imported": 1,
       "quarantined_rows": 0,
       "ingest_summary": {
-        "accepted": 0,
+        "accepted": 7,
+        "accepted_tenders": 1,
+        "accepted_vendors": 3,
+        "accepted_bids": 3,
+        "accepted_relationships": 0,
         "quarantined": 0
       },
       "notes": "Losing bids clustered +1.3% and +1.7% above winning price."
@@ -173,6 +205,8 @@
     {
       "file": "06_Complementary_Bidding.xlsx",
       "passed": true,
+      "severity_exact_match": false,
+      "false_positive_passed": true,
       "expected_risk": "high",
       "actual_risk": "critical",
       "expected_signals": [
@@ -184,7 +218,7 @@
         "complementary_bidding"
       ],
       "composite_score": 81.75,
-      "ml_model_score": 3.46,
+      "ml_model_score": 3.87,
       "statistical_risk_score": 55.36,
       "graph_risk_score": 0.0,
       "sub_scores": {
@@ -200,7 +234,11 @@
       "tenders_imported": 1,
       "quarantined_rows": 0,
       "ingest_summary": {
-        "accepted": 0,
+        "accepted": 7,
+        "accepted_tenders": 1,
+        "accepted_vendors": 3,
+        "accepted_bids": 3,
+        "accepted_relationships": 0,
         "quarantined": 0
       },
       "notes": "All 3 bids fall within 0.6% of each other (symmetric complementary pricing)."
@@ -208,6 +246,8 @@
     {
       "file": "07_Vendor_Collusion.xlsx",
       "passed": true,
+      "severity_exact_match": true,
+      "false_positive_passed": true,
       "expected_risk": "critical",
       "actual_risk": "critical",
       "expected_signals": [
@@ -218,7 +258,7 @@
         "cover_bidding"
       ],
       "composite_score": 79.3,
-      "ml_model_score": 8.87,
+      "ml_model_score": 9.5,
       "statistical_risk_score": 21.95,
       "graph_risk_score": 96.0,
       "sub_scores": {
@@ -234,7 +274,11 @@
       "tenders_imported": 1,
       "quarantined_rows": 0,
       "ingest_summary": {
-        "accepted": 0,
+        "accepted": 9,
+        "accepted_tenders": 1,
+        "accepted_vendors": 3,
+        "accepted_bids": 3,
+        "accepted_relationships": 2,
         "quarantined": 0
       },
       "notes": "Winning and competing vendor share director (Victor Vance) and registered address."
@@ -242,6 +286,8 @@
     {
       "file": "08_Mixed_Anomalies.xlsx",
       "passed": true,
+      "severity_exact_match": true,
+      "false_positive_passed": true,
       "expected_risk": "critical",
       "actual_risk": "critical",
       "expected_signals": [
@@ -254,8 +300,8 @@
         "vendor_relation",
         "cover_bidding"
       ],
-      "composite_score": 97.5,
-      "ml_model_score": 92.86,
+      "composite_score": 100.0,
+      "ml_model_score": 100.0,
       "statistical_risk_score": 42.4,
       "graph_risk_score": 95.0,
       "sub_scores": {
@@ -271,7 +317,11 @@
       "tenders_imported": 1,
       "quarantined_rows": 0,
       "ingest_summary": {
-        "accepted": 0,
+        "accepted": 9,
+        "accepted_tenders": 1,
+        "accepted_vendors": 3,
+        "accepted_bids": 3,
+        "accepted_relationships": 2,
         "quarantined": 0
       },
       "notes": "Combines shared director/bank account, +1.8% cover bid, and 55% below-estimate pricing."
@@ -279,6 +329,8 @@
     {
       "file": "09_Invalid_Records.xlsx",
       "passed": true,
+      "severity_exact_match": true,
+      "false_positive_passed": true,
       "expected_risk": "quarantined",
       "actual_risk": "quarantined",
       "expected_signals": [
@@ -289,11 +341,21 @@
       ],
       "quarantined_rows": 4,
       "tenders_imported": 0,
+      "ingest_summary": {
+        "accepted": 0,
+        "accepted_tenders": 0,
+        "accepted_vendors": 0,
+        "accepted_bids": 0,
+        "accepted_relationships": 0,
+        "quarantined": 4
+      },
       "notes": "All rows intentionally fail validation (missing title, negative value, bad date, unresolved FK) and should be quarantined."
     },
     {
       "file": "10_Insufficient_Data.xlsx",
       "passed": true,
+      "severity_exact_match": true,
+      "false_positive_passed": true,
       "expected_risk": "insufficient_data",
       "actual_risk": "insufficient_data",
       "expected_signals": [
@@ -319,7 +381,11 @@
       "tenders_imported": 1,
       "quarantined_rows": 0,
       "ingest_summary": {
-        "accepted": 0,
+        "accepted": 3,
+        "accepted_tenders": 1,
+        "accepted_vendors": 1,
+        "accepted_bids": 1,
+        "accepted_relationships": 0,
         "quarantined": 0
       },
       "notes": "Single bid and missing estimated_value/dates/description -> triggers insufficient_data status."

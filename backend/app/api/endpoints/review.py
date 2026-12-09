@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -81,6 +81,9 @@ class ReviewQueueItem(BaseModel):
     assessment_id:      int
     generated_at:       str
     days_ago:           int
+    due_date:           Optional[str] = None
+    days_remaining:     Optional[int] = None
+    is_overdue:         bool = False
     flagged_factors:    list[str]
 
 
@@ -299,6 +302,11 @@ def get_review_queue(
         gen_at = ra.generated_at or now
         days_ago = max(0, (now.replace(tzinfo=None) - gen_at.replace(tzinfo=None)).days)
         default_prio = "critical" if score_100 >= 76 else "high" if score_100 >= 51 else "medium" if score_100 >= 26 else "low"
+        eff_prio = ra.priority or default_prio
+        sla_days = {"critical": 3, "high": 7, "medium": 14, "low": 30}.get(eff_prio, 14)
+        due_dt = gen_at + timedelta(days=sla_days)
+        days_rem = (due_dt.replace(tzinfo=None) - now.replace(tzinfo=None)).days
+        closed_case = rstatus in {"CLEARED", "DISMISSED"}
 
         out.append(ReviewQueueItem(
             tender_id=tender.id,
@@ -307,7 +315,7 @@ def get_review_queue(
             risk_score=score_100,
             risk_category=rcat,
             review_status=rstatus,
-            priority=ra.priority or default_prio,
+            priority=eff_prio,
             assigned_to=ra.assigned_to,
             reviewed_by=ra.reviewed_by,
             reviewed_at=ra.reviewed_at.isoformat() if ra.reviewed_at else None,
@@ -318,6 +326,9 @@ def get_review_queue(
             assessment_id=ra.id,
             generated_at=gen_at.isoformat(),
             days_ago=days_ago,
+            due_date=due_dt.isoformat(),
+            days_remaining=0 if closed_case else days_rem,
+            is_overdue=(not closed_case and days_rem < 0),
             flagged_factors=flagged,
         ))
     return out

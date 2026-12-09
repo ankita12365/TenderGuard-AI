@@ -4,7 +4,7 @@ import {
   RefreshCw, Wifi, Database, Activity, Zap, Shield,
   CheckCircle2, AlertTriangle, Loader2, Server, Globe, Lock, Cpu
 } from "lucide-react";
-import { fetchHealth, fetchDbHealth } from "@/services/api";
+import { fetchHealth, fetchDbHealth, fetchModelHealth } from "@/services/api";
 
 interface ServiceStatus {
   name: string;
@@ -12,6 +12,7 @@ interface ServiceStatus {
   status: "ok" | "degraded" | "checking";
   latency: number;
   description: string;
+  detail?: string;
 }
 
 /* ─── Floating blobs ─── */
@@ -241,24 +242,35 @@ function StatCard({ icon, label, value, color, delay }: { icon: React.ReactNode;
 /* ══════════════════════════════════════════════ */
 export default function Health() {
   const [services, setServices] = useState<ServiceStatus[]>([
-    { key: "api", name: "API Service", status: "checking", latency: 0, description: "Core REST backend · TenderGuard AI" },
-    { key: "db",  name: "Database",    status: "checking", latency: 0, description: "PostgreSQL · persistent storage" },
+    { key: "api",    name: "API Service",          status: "checking", latency: 0, description: "Core REST backend · TenderGuard AI" },
+    { key: "db",     name: "Database",             status: "checking", latency: 0, description: "PostgreSQL · persistent storage" },
+    { key: "models", name: "ML & NLP Models",      status: "checking", latency: 0, description: "XGBoost, Isolation Forest & spaCy/TF-IDF" },
   ]);
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
   const [checking, setChecking] = useState(false);
   const [checkCount, setCheckCount] = useState(0);
-  const fnsRef = useRef([fetchHealth, fetchDbHealth] as const);
+  const fnsRef = useRef([fetchHealth, fetchDbHealth, fetchModelHealth] as const);
 
   const check = useCallback(async () => {
     setChecking(true);
     setServices((s) => s.map((x) => ({ ...x, status: "checking" as const })));
-    const snap = [...services];
+    const snap = [
+      { key: "api",    name: "API Service",     latency: 0, description: "Core REST backend · TenderGuard AI" },
+      { key: "db",     name: "Database",        latency: 0, description: "PostgreSQL · persistent storage" },
+      { key: "models", name: "ML & NLP Models", latency: 0, description: "XGBoost, Isolation Forest & spaCy/TF-IDF" },
+    ];
     const results: ServiceStatus[] = [];
     for (const [i, fn] of fnsRef.current.entries()) {
       const t0 = performance.now();
       try {
-        const r = await fn();
-        results.push({ ...snap[i], status: r.status === "ok" ? "ok" : "degraded", latency: Math.round(performance.now() - t0) });
+        const r: any = await fn();
+        const detail =
+          snap[i].key === "models" && "model_version" in r
+            ? `Model ${r.model_version} · ${r.feature_count} features · XGBoost: ${r.xgboost_loaded ? "loaded" : "missing"} · NLP: ${r.nlp_service_ready ? "ready" : "offline"}`
+            : snap[i].key === "db" && "database" in r
+              ? `Database: ${r.database}`
+              : undefined;
+        results.push({ ...snap[i], status: r.status === "ok" ? "ok" : "degraded", latency: Math.round(performance.now() - t0), detail });
       } catch {
         results.push({ ...snap[i], status: "degraded", latency: Math.round(performance.now() - t0) });
       }
@@ -455,6 +467,8 @@ export default function Health() {
                         ? <Loader2 size={24} className="animate-spin" style={{ color: glow }} />
                         : s.key === "api"
                         ? <Wifi size={24} style={{ color: glow }} />
+                        : s.key === "models"
+                        ? <Cpu size={24} style={{ color: glow }} />
                         : <Database size={24} style={{ color: glow }} />
                       }
                     </motion.div>
@@ -476,6 +490,7 @@ export default function Health() {
                       </motion.p>
                     </AnimatePresence>
                     <p className="text-xs text-white/35 mt-0.5">{s.description}</p>
+                    {s.detail && <p className="text-[11px] font-mono text-indigo-300/80 mt-1">{s.detail}</p>}
                     {!isChecking && <LatencyBar latency={s.latency} />}
                     {isChecking && (
                       <motion.div

@@ -53,3 +53,7 @@ python-dotenv==1.0.1
 kaggle>=1.6.0
 networkx==3.2.1             # graph analysis for collusion detection
 reportlab==4.0.4            # PDF report generation
+
+# Security scanning tools
+safety>=2.3.0
+bandit[toml]>=1.7.0

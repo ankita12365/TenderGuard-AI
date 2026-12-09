@@ -304,6 +304,28 @@ export default function Settings() {
               <Shield size={14} /> Unable to load scoring configuration from backend.
             </p>
           )}
+
+          {/* Risk Thresholds & Permissions Scope */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-surface-200 dark:border-navy-800 text-xs">
+            <div className="p-3.5 rounded-xl bg-surface-50 dark:bg-navy-800/50 border border-surface-200 dark:border-navy-700 space-y-1.5">
+              <p className="font-bold text-surface-800 dark:text-white">Centralized Risk Classification Bands</p>
+              <p className="text-surface-600 dark:text-navy-300">
+                Low: <span className="font-mono">0–25</span> · Medium: <span className="font-mono">26–50</span> · High: <span className="font-mono">51–75</span> · Critical: <span className="font-mono">76–100</span>
+              </p>
+              <p className="text-[11px] text-surface-500 dark:text-navy-400">
+                Single-bidder or missing detector inputs are explicitly classified as <span className="font-mono">insufficient_data</span>.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-surface-50 dark:bg-navy-800/50 border border-surface-200 dark:border-navy-700 space-y-1.5">
+              <p className="font-bold text-surface-800 dark:text-white">Role &amp; Access Permissions</p>
+              <p className="text-surface-600 dark:text-navy-300">
+                Signed-in Role: <span className="font-mono font-bold text-indigo-500 uppercase">{user?.role || "admin"}</span>
+              </p>
+              <p className="text-[11px] text-surface-500 dark:text-navy-400">
+                Protected API routes require verified JWT + HttpOnly session cookie; administrative ingestion, rollback, and audit sealing require authorized privileges.
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     </div>

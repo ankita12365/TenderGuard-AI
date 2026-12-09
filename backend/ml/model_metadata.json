@@ -1,7 +1,7 @@
 {
   "model_name": "TenderGuard Composite XGBoost Classifier",
   "model_version": "v3.1-calibrated-leakage-free",
-  "trained_at": "2026-12-05T08:30:51.807223",
+  "trained_at": "2026-12-06T14:36:28.306466",
   "random_seed": 42,
   "leakage_fix": "Features computed via app.services.feature_pipeline.compute_time_aware_dataset_features using information availability timestamps (effective_timestamp < t.effective_timestamp) and bounded department windows (WIN_HISTORY_WINDOW=100). Zero label access.",
   "feature_engineering": "time-aware label-free structural, concentration, and rotation statistics",
@@ -127,29 +127,40 @@
   },
   "calibration": {
     "method": "isotonic",
+    "calibration_split": {
+      "val_fit_count": 2331,
+      "val_eval_count": 2332,
+      "note": "Calibrator fitted on val_fit and evaluated/selected on independent chronological val_eval."
+    },
     "validation_metrics": {
-      "brier_score": 0.049,
-      "log_loss": 0.1981,
-      "ece": 0.0,
-      "mce": 0.0,
+      "brier_score": 0.0468,
+      "log_loss": 0.1964,
+      "ece": 0.008,
+      "mce": 0.8185,
       "reliability_bins": [
         {
           "bin": "0.0-0.1",
-          "count": 4287,
-          "mean_predicted": 0.0553,
-          "fraction_positive": 0.0553
+          "count": 2155,
+          "mean_predicted": 0.0592,
+          "fraction_positive": 0.0515
         },
         {
           "bin": "0.1-0.2",
-          "count": 41,
-          "mean_predicted": 0.1463,
-          "fraction_positive": 0.1463
+          "count": 21,
+          "mean_predicted": 0.1579,
+          "fraction_positive": 0.1429
+        },
+        {
+          "bin": "0.8-0.9",
+          "count": 1,
+          "mean_predicted": 0.8185,
+          "fraction_positive": 0.0
         },
         {
           "bin": "0.9-1.0",
-          "count": 335,
-          "mean_predicted": 0.997,
-          "fraction_positive": 0.997
+          "count": 155,
+          "mean_predicted": 1.0,
+          "fraction_positive": 0.9935
         }
       ]
     },
@@ -193,44 +204,44 @@
     },
     "test_after_calibration": {
       "brier_score": 0.0499,
-      "log_loss": 0.2043,
-      "ece": 0.0032,
-      "mce": 0.1463,
+      "log_loss": 0.2036,
+      "ece": 0.0016,
+      "mce": 0.1579,
       "reliability_bins": [
         {
           "bin": "0.0-0.1",
           "count": 4268,
-          "mean_predicted": 0.0551,
+          "mean_predicted": 0.0587,
           "fraction_positive": 0.0576
         },
         {
           "bin": "0.1-0.2",
           "count": 17,
-          "mean_predicted": 0.1463,
+          "mean_predicted": 0.1579,
           "fraction_positive": 0.0
         },
         {
           "bin": "0.9-1.0",
           "count": 350,
-          "mean_predicted": 0.9959,
+          "mean_predicted": 1.0,
           "fraction_positive": 1.0
         }
       ]
     },
-    "validation_brier_score": 0.049,
+    "validation_brier_score": 0.0468,
     "test_brier_before_calibration": 0.0833,
     "test_brier_after_calibration": 0.0499,
     "test_log_loss_before": 0.3222,
-    "test_log_loss_after": 0.2043,
+    "test_log_loss_after": 0.2036,
     "test_ece_before": 0.1769,
-    "test_ece_after": 0.0032
+    "test_ece_after": 0.0016
   },
   "threshold_analysis": {
     "default_threshold": 0.5,
-    "val_f1_optimal_threshold": 0.15,
-    "val_f1_at_optimal": 0.7325,
-    "val_youden_threshold": 0.09,
-    "val_youden_j": 0.5804
+    "val_f1_optimal_threshold": 0.82,
+    "val_f1_at_optimal": 0.7281,
+    "val_youden_threshold": 0.1,
+    "val_youden_j": 0.5761
   },
   "metrics": {
     "xgboost": {
@@ -239,11 +250,11 @@
       "precision": 1.0,
       "recall": 0.5872,
       "f1_score": 0.74,
-      "roc_auc": 0.8243,
-      "pr_auc": 0.6884,
+      "roc_auc": 0.8262,
+      "pr_auc": 0.6946,
       "brier_score": 0.0499,
-      "log_loss": 0.2043,
-      "ece": 0.0032,
+      "log_loss": 0.2036,
+      "ece": 0.0016,
       "confusion_matrix": {
         "TN": 4039,
         "FP": 0,
@@ -257,16 +268,16 @@
       "cv_f1_std": 0.0415
     },
     "xgboost_val_tuned_threshold": {
-      "threshold": 0.15,
+      "threshold": 0.82,
       "accuracy": 0.9469,
       "precision": 1.0,
       "recall": 0.5872,
       "f1_score": 0.74,
-      "roc_auc": 0.8243,
-      "pr_auc": 0.6884,
+      "roc_auc": 0.8262,
+      "pr_auc": 0.6946,
       "brier_score": 0.0499,
-      "log_loss": 0.2043,
-      "ece": 0.0032,
+      "log_loss": 0.2036,
+      "ece": 0.0016,
       "confusion_matrix": {
         "TN": 4039,
         "FP": 0,
@@ -341,14 +352,14 @@
       "provenance": "synthetic_anomaly_injection",
       "recall_at_0_50": 0.9859,
       "recall_at_val_opt": 0.9859,
-      "mean_predicted_prob": 0.9824
+      "mean_predicted_prob": 0.9865
     },
     "vendor_collusion": {
       "count": 241,
       "provenance": "synthetic_anomaly_injection",
       "recall_at_0_50": 0.0,
       "recall_at_val_opt": 0.0,
-      "mean_predicted_prob": 0.0602
+      "mean_predicted_prob": 0.0644
     }
   },
   "full_bid_relational_evaluation": {
@@ -412,6 +423,44 @@
       }
     },
     "note": "Operational DB corpus has 0 labeled ground-truth anomalies; supervised classification metrics are omitted to avoid fabricating labels, while observable relational/temporal feature coverage is verified."
+  },
+  "independent_hybrid_collusion_evaluation": {
+    "seed": 1041,
+    "total_tenders": 300,
+    "standalone_award_ml": {
+      "accuracy": 0.74,
+      "precision": 0.9615,
+      "recall": 0.5,
+      "f1_score": 0.6579,
+      "roc_auc": 0.868,
+      "pr_auc": 0.854,
+      "vendor_collusion_recall": 0.0,
+      "price_outlier_recall": 1.0,
+      "normal_false_positive_rate": 0.02,
+      "confusion_matrix": {
+        "TN": 147,
+        "FP": 3,
+        "FN": 75,
+        "TP": 75
+      }
+    },
+    "hybrid_graph_system": {
+      "accuracy": 0.99,
+      "precision": 0.9804,
+      "recall": 1.0,
+      "f1_score": 0.9901,
+      "roc_auc": 0.9952,
+      "pr_auc": 0.9953,
+      "vendor_collusion_recall": 1.0,
+      "price_outlier_recall": 1.0,
+      "normal_false_positive_rate": 0.02,
+      "confusion_matrix": {
+        "TN": 147,
+        "FP": 3,
+        "FN": 0,
+        "TP": 150
+      }
+    }
   },
   "investigation_findings": {
     "vendor_collusion_zero_recall_award_only": "In the award-only labeled_dataset.csv (derived from GeBIZ), vendor_collusion rows have virtually identical bid-amount, spread, and bid-count distributions to assumed_normal_unlabeled rows (mean max/min ratio 1.24 vs 1.26) and contain no individual bidder lists or corporate relationship edges. Without the legacy target-leaking flag, an award-only classifier cannot observe hidden collusion. Collusion detection requires full-bid co-bidding and VendorRelationship data (evaluated separately in full_bid_relational_evaluation and live hybrid scoring)."

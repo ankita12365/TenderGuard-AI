@@ -3,6 +3,7 @@ from app.models.tender              import Tender, TenderStatus, TenderCategory 
 from app.models.vendor              import Vendor                                         # noqa: F401
 from app.models.vendor_relationship import VendorRelationship, RelationshipType          # noqa: F401
 from app.models.bid                 import Bid                                            # noqa: F401
+from app.models.boq_item            import BoqItem                                        # noqa: F401
 from app.models.risk_assessment     import RiskAssessment, RiskCategory                  # noqa: F401
 from app.models.quarantine          import QuarantineRecord, QuarantineReason, QuarantineStatus  # noqa: F401
 from app.models.activity_log        import ActivityLog                                   # noqa: F401

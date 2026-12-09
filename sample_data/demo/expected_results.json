@@ -1,85 +1,109 @@
 {
+  "_comment": "Expected outcomes for 10 demonstration scenarios. target_tender_title specifies which tender to evaluate (deterministic selection, never outcome-based). Actual results are computed via real scoring pipeline.",
   "scenarios": [
     {
       "file": "01_Normal_Competition.xlsx",
+      "target_tender_title": null,
       "expected_risk": "low",
       "expected_signals": [],
-      "notes": "Healthy 4-bidder spread (~18% range) with independent vendors."
+      "notes": "Healthy 4-bidder spread (~18% range) with independent vendors.",
+      "validation_note": "Single-tender workbook, automatically evaluates the only tender."
     },
     {
       "file": "02_Price_Anomaly.xlsx",
+      "target_tender_title": null,
       "expected_risk": "high",
       "expected_signals": [
         "price_anomaly"
       ],
-      "notes": "Severe underbid ($950k vs $4.5M estimate) and extreme outlier ($14.2M)."
+      "notes": "Severe underbid ($950k vs $4.5M estimate) and extreme outlier ($14.2M).",
+      "validation_note": "Single-tender workbook, automatically evaluates the only tender."
     },
     {
       "file": "03_Repeated_Winner.xlsx",
+      "target_tender_title": null,
       "expected_risk": "high",
       "expected_signals": [
         "repeated_winner"
       ],
-      "notes": "Single vendor wins 5/5 consecutive departmental contracts (100% concentration)."
+      "allowed_risk_tiers": ["high", "critical"],
+      "notes": "Single vendor wins 5/5 consecutive departmental contracts (100% concentration).",
+      "validation_note": "Multi-tender chronological sequence, evaluates final (5th) tender to observe full history."
     },
     {
       "file": "04_Bid_Rotation.xlsx",
+      "target_tender_title": null,
       "expected_risk": "high",
       "expected_signals": [
         "bid_rotation"
       ],
-      "notes": "Strict A-B-C-A-B-C cyclical winning sequence across 6 tenders."
+      "notes": "Strict A-B-C-A-B-C cyclical winning sequence across 6 tenders.",
+      "validation_note": "Multi-tender chronological sequence, evaluates final (6th) tender to observe full rotation cycle."
     },
     {
       "file": "05_Cover_Bidding.xlsx",
+      "target_tender_title": null,
       "expected_risk": "high",
       "expected_signals": [
         "cover_bidding"
       ],
-      "notes": "Losing bids clustered +1.3% and +1.7% above winning price."
+      "allowed_risk_tiers": ["high", "critical"],
+      "notes": "Losing bids clustered +1.3% and +1.7% above winning price.",
+      "validation_note": "Single-tender workbook, automatically evaluates the only tender."
     },
     {
       "file": "06_Complementary_Bidding.xlsx",
+      "target_tender_title": null,
       "expected_risk": "high",
       "expected_signals": [
         "complementary_bidding",
         "cover_bidding"
       ],
-      "notes": "All 3 bids fall within 0.6% of each other (symmetric complementary pricing)."
+      "allowed_risk_tiers": ["high", "critical"],
+      "notes": "All 3 bids fall within 0.6% of each other (symmetric complementary pricing).",
+      "validation_note": "Single-tender workbook, automatically evaluates the only tender."
     },
     {
       "file": "07_Vendor_Collusion.xlsx",
+      "target_tender_title": null,
       "expected_risk": "critical",
       "expected_signals": [
         "vendor_relation"
       ],
-      "notes": "Winning and competing vendor share director (Victor Vance) and registered address."
+      "notes": "Winning and competing vendor share director (Victor Vance) and registered address.",
+      "validation_note": "Single-tender workbook, automatically evaluates the only tender."
     },
     {
       "file": "08_Mixed_Anomalies.xlsx",
+      "target_tender_title": null,
       "expected_risk": "critical",
       "expected_signals": [
         "vendor_relation",
         "cover_bidding",
         "price_anomaly"
       ],
-      "notes": "Combines shared director/bank account, +1.8% cover bid, and 55% below-estimate pricing."
+      "notes": "Combines shared director/bank account, +1.8% cover bid, and 55% below-estimate pricing.",
+      "validation_note": "Single-tender workbook, automatically evaluates the only tender."
     },
     {
       "file": "09_Invalid_Records.xlsx",
+      "target_tender_title": null,
       "expected_risk": "quarantined",
       "expected_signals": [
         "quarantine_validation"
       ],
-      "notes": "All rows intentionally fail validation (missing title, negative value, bad date, unresolved FK) and should be quarantined."
+      "notes": "All rows intentionally fail validation (missing title, negative value, bad date, unresolved FK) and should be quarantined.",
+      "validation_note": "Data quality test: all records should fail validation and be quarantined before scoring."
     },
     {
       "file": "10_Insufficient_Data.xlsx",
+      "target_tender_title": null,
       "expected_risk": "insufficient_data",
       "expected_signals": [
         "insufficient_data"
       ],
-      "notes": "Single bid and missing estimated_value/dates/description -> triggers insufficient_data status."
+      "notes": "Single bid and missing estimated_value/dates/description -> triggers insufficient_data status.",
+      "validation_note": "Data completeness test: tender should be flagged as insufficient_data, not scored."
     }
   ]
 }

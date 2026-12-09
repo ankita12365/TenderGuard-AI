@@ -4,7 +4,7 @@ import {
   Share2, ShieldAlert, AlertTriangle, Users, Filter,
   Clock, RefreshCw, Eye, Sparkles, Building2, Link2, ExternalLink
 } from "lucide-react";
-import { fetchCollusionGraph, exploreCollusionSubgraph } from "@/services/api";
+import { fetchCollusionGraph, exploreCollusionSubgraph, fetchCollusionTimeline } from "@/services/api";
 import type { CollusionNetworkResponse, CollusionNode, CollusionLink, CollusionExploreResponse, EmergingCartel } from "@/types";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import ErrorBanner from "@/components/ErrorBanner";
@@ -31,6 +31,55 @@ export default function CollusionNetwork() {
   const [selectedEdge, setSelectedEdge] = useState<{ link: CollusionLink; source: CollusionNode; target: CollusionNode } | null>(null);
   const [exploreMode, setExploreMode] = useState<"bfs" | "dfs">("bfs");
   const [exploreResult, setExploreResult] = useState<CollusionExploreResponse | null>(null);
+  const [timeline, setTimeline] = useState<any | null>(null);
+  const [tlStart, setTlStart] = useState("");
+  const [tlEnd, setTlEnd] = useState("");
+  const [evidenceFilter, setEvidenceFilter] = useState<string>("all");
+  const [minConfidence, setMinConfidence] = useState<number>(0);
+  const [playbackIdx, setPlaybackIdx] = useState<number>(-1);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+
+  const playbackDates = useMemo(() => {
+    const dates = new Set<string>();
+    (data?.links || []).forEach((l) => {
+      if (l.observation_date) dates.add(l.observation_date.slice(0, 10));
+    });
+    (timeline?.events || []).forEach((e: any) => {
+      if (e.date) dates.add(String(e.date).slice(0, 10));
+    });
+    return Array.from(dates).sort();
+  }, [data, timeline]);
+
+  const activePlaybackDate =
+    playbackIdx >= 0 && playbackIdx < playbackDates.length ? playbackDates[playbackIdx] : null;
+
+  useEffect(() => {
+    if (!isPlaying || playbackDates.length === 0) return;
+    const t = setInterval(() => {
+      setPlaybackIdx((prev) => {
+        if (prev + 1 >= playbackDates.length) {
+          setIsPlaying(false);
+          return playbackDates.length - 1;
+        }
+        return prev + 1;
+      });
+    }, 900);
+    return () => clearInterval(t);
+  }, [isPlaying, playbackDates.length]);
+
+  const visibleLinks = useMemo(() => {
+    return (data?.links || []).filter((l) => {
+      if (evidenceFilter === "shared_director" && !l.shared_director) return false;
+      if (evidenceFilter === "shared_address" && !l.shared_address) return false;
+      if (evidenceFilter === "shared_bank" && !l.shared_bank) return false;
+      if (evidenceFilter === "collusive" && !l.is_collusive_flag) return false;
+      if (minConfidence > 0 && (l.confidence ?? 0) < minConfidence) return false;
+      if (activePlaybackDate && l.observation_date && l.observation_date.slice(0, 10) > activePlaybackDate) {
+        return false;
+      }
+      return true;
+    });
+  }, [data, evidenceFilter, minConfidence, activePlaybackDate]);
 
   const runExplore = async (mode: "bfs" | "dfs") => {
     if (!selectedNode) return;
@@ -73,6 +122,14 @@ export default function CollusionNetwork() {
   useEffect(() => {
     loadGraph();
   }, [selectedDept, minCoBids, timeDecay]);
+
+  useEffect(() => {
+    fetchCollusionTimeline({
+      department: selectedDept === "all" ? undefined : selectedDept,
+      start_date: tlStart || undefined,
+      end_date: tlEnd || undefined,
+    }).then(setTimeline).catch(() => setTimeline(null));
+  }, [selectedDept, tlStart, tlEnd]);
 
   // Compute 2D layout coordinates for nodes
   const layoutNodes = useMemo(() => {
@@ -286,6 +343,68 @@ export default function CollusionNetwork() {
             />
           </div>
         </div>
+
+        {/* Evidence Filters & Temporal Graph Playback */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-surface-200/60 dark:border-navy-800/60 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-surface-600 dark:text-navy-300 mr-1">Evidence Filter:</span>
+            {[
+              { id: "all", label: "All Edges" },
+              { id: "shared_director", label: "Shared Director" },
+              { id: "shared_address", label: "Shared Address" },
+              { id: "shared_bank", label: "Shared Bank" },
+              { id: "collusive", label: "Collusive Flag" },
+            ].map((ef) => (
+              <button
+                key={ef.id}
+                onClick={() => setEvidenceFilter(ef.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                  evidenceFilter === ef.id
+                    ? "bg-indigo-600 text-white border-indigo-600"
+                    : "bg-white dark:bg-navy-950 text-surface-600 dark:text-navy-300 border-surface-200 dark:border-navy-700"
+                }`}
+              >
+                {ef.label}
+              </button>
+            ))}
+            <span className="ml-2 text-[11px] text-surface-500">Min Conf:</span>
+            <input
+              type="range"
+              min="0"
+              max="0.9"
+              step="0.1"
+              value={minConfidence}
+              onChange={(e) => setMinConfidence(Number(e.target.value))}
+              className="w-16 accent-indigo-500"
+            />
+            <span className="font-mono text-[11px]">{Math.round(minConfidence * 100)}%</span>
+          </div>
+
+          {playbackDates.length > 0 && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  if (playbackIdx < 0 || playbackIdx >= playbackDates.length - 1) setPlaybackIdx(0);
+                  setIsPlaying((p) => !p);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-pink-500/15 text-pink-500 border border-pink-500/30 font-semibold text-[11px]"
+              >
+                {isPlaying ? "Pause Playback" : "Temporal Playback"}
+              </button>
+              <input
+                type="range"
+                min={-1}
+                max={playbackDates.length - 1}
+                value={playbackIdx}
+                onChange={(e) => { setIsPlaying(false); setPlaybackIdx(Number(e.target.value)); }}
+                className="w-24 accent-pink-500"
+              />
+              <span className="font-mono text-[11px] text-surface-600 dark:text-navy-300">
+                {activePlaybackDate || "Full Timeline"}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -321,7 +440,7 @@ export default function CollusionNetwork() {
                 </defs>
 
                 {/* Edges */}
-                {data?.links.map((link, idx) => {
+                {visibleLinks.map((link, idx) => {
                   const s = nodeMap.get(link.source);
                   const t = nodeMap.get(link.target);
                   if (!s || !t) return null;
@@ -608,6 +727,65 @@ export default function CollusionNetwork() {
           targetNode={selectedEdge.target}
           onClose={() => setSelectedEdge(null)}
         />
+      )}
+
+      {/* Vendor Group Investigation Timeline (Feature 2) */}
+      {timeline && (
+        <div className="card-elevated p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Clock size={18} className="text-indigo-500" />
+              <div>
+                <h3 className="text-sm font-bold text-surface-900 dark:text-white">
+                  Vendor Group Investigation Timeline
+                </h3>
+                <p className="text-xs text-surface-500 dark:text-navy-400">
+                  {timeline.pattern_label} · {timeline.participating_vendors_count} participating vendors · {timeline.awarded_tenders_count} awards
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <input type="date" value={tlStart} onChange={(e) => setTlStart(e.target.value)} className="input py-1 text-xs" aria-label="Timeline start date" />
+              <span className="text-surface-400">to</span>
+              <input type="date" value={tlEnd} onChange={(e) => setTlEnd(e.target.value)} className="input py-1 text-xs" aria-label="Timeline end date" />
+            </div>
+          </div>
+
+          {timeline.observed_winner_sequence?.length > 0 && (
+            <div className="p-3 rounded-xl bg-surface-50 dark:bg-navy-800/60 border border-surface-200 dark:border-navy-700 text-xs space-y-1">
+              <p className="text-[10px] font-bold uppercase text-surface-400">Observed Winner Sequence</p>
+              <p className="font-mono font-semibold text-indigo-500">
+                {timeline.observed_winner_sequence.join(" → ")}
+              </p>
+              <p className="text-[11px] text-surface-500 dark:text-navy-400">{timeline.disclaimer}</p>
+            </div>
+          )}
+
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs">
+            {(timeline.events || []).slice(-25).reverse().map((ev: any, idx: number) => (
+              <div key={idx} className="p-2.5 rounded-xl bg-surface-50 dark:bg-navy-800/50 border border-surface-200 dark:border-navy-700 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="font-mono text-[11px] text-surface-400 mr-2">{ev.date}</span>
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase mr-2 ${ev.event_type === "relationship_observed" ? "bg-rose-500/15 text-rose-500" : "bg-indigo-500/15 text-indigo-500"}`}>
+                    {ev.event_type.replace(/_/g, " ")}
+                  </span>
+                  {ev.tender_id ? (
+                    <Link to={`/tenders/${ev.tender_id}`} className="font-semibold text-surface-900 dark:text-white hover:text-indigo-500">
+                      {ev.title}
+                    </Link>
+                  ) : (
+                    <span className="font-semibold text-surface-900 dark:text-white">{ev.title}</span>
+                  )}
+                </div>
+                {ev.winner_name && (
+                  <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                    Winner: {ev.winner_name}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );

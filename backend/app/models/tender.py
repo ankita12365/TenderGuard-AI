@@ -68,12 +68,20 @@ class Tender(Base):
     nlp_result          = Column(Text, nullable=True)
     anomaly_flags       = Column(Text, nullable=True)
 
+    # ── Lifecycle & Post-Award Execution (Feature 5) ──────────────────────
+    award_amount        = Column(Float, nullable=True)
+    final_cost          = Column(Float, nullable=True)
+    amendment_count     = Column(Integer, nullable=True, default=0)
+    completion_status   = Column(String(40), nullable=True)
+    delay_days          = Column(Integer, nullable=True, default=0)
+
     # ── Audit timestamps ──────────────────────────────────────────────────
     created_at          = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at          = Column(DateTime(timezone=True), onupdate=func.now())
 
     # ── Relationships ─────────────────────────────────────────────────────
     bids                = relationship("Bid", back_populates="tender", cascade="all, delete-orphan")
+    boq_items           = relationship("BoqItem", back_populates="tender", cascade="all, delete-orphan")
     risk_assessments    = relationship("RiskAssessment", back_populates="tender", cascade="all, delete-orphan")
 
     def __repr__(self) -> str:

@@ -221,6 +221,42 @@ export default function About() {
         </motion.div>
       </div>
 
+      {/* Methodology, Limitations & Dataset Attribution */}
+      <motion.div {...inViewFadeUp} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="card-elevated p-5 space-y-2">
+          <h2 className="text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
+            Methodology
+          </h2>
+          <p className="text-xs text-surface-600 dark:text-navy-300 leading-relaxed">
+            Combines supervised XGBoost probability calibration, Isolation Forest + MAD price outlier checks,
+            TF-IDF cosine document similarity, HHI market concentration, BOQ item variance, and bipartite graph network metrics.
+            Missing inputs report <span className="font-mono">insufficient_data</span> rather than zero risk.
+          </p>
+        </div>
+
+        <div className="card-elevated p-5 space-y-2">
+          <h2 className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+            Limitations &amp; Safeguards
+          </h2>
+          <p className="text-xs text-surface-600 dark:text-navy-300 leading-relaxed">
+            Automated scores and flagged values indicate audit triage priority—never conclusive proof of corruption.
+            Datasets lacking company beneficial ownership or director records cannot establish corporate relationships,
+            and cyclical wins in small niches require qualitative procurement verification.
+          </p>
+        </div>
+
+        <div className="card-elevated p-5 space-y-2">
+          <h2 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
+            Dataset Attribution
+          </h2>
+          <p className="text-xs text-surface-600 dark:text-navy-300 leading-relaxed">
+            Trained and calibrated against public government procurement records (GeBIZ corpus) with strictly separated
+            controlled synthetic stress tests (10 demonstration workbooks and a 300-scenario edge-case benchmark suite)
+            never mixed into real-world validation splits.
+          </p>
+        </div>
+      </motion.div>
+
       {/* Quick Actions */}
       <motion.div
         {...inViewFadeUp}

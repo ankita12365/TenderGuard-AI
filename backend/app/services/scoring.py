@@ -34,6 +34,7 @@ from app.core.risk_policy import (
 )
 from app.models.tender import Tender
 from app.models.bid import Bid
+from app.models.vendor import Vendor
 from app.models.vendor_relationship import VendorRelationship
 from app.models.risk_assessment import RiskAssessment, RiskCategory
 from app.services.collusion_graph import get_tender_emergence_score
@@ -287,6 +288,17 @@ def score_tender(tender_id: int, db: Session) -> Optional[RiskAssessment]:
     prior_bidder_tenders = _load_prior_bidder_tenders(
         bidder_ids, db, exclude_tender_id=tender_id, max_date=effective_ts
     )
+    bidder_vendors = (
+        db.query(Vendor.id, Vendor.directors, Vendor.address)
+        .filter(Vendor.id.in_(set(bidder_ids)))
+        .all()
+        if bidder_ids else []
+    )
+    ownership_verified_vendors = sum(
+        1 for _, dirs, addr in bidder_vendors
+        if (dirs and str(dirs).strip() not in ("", "[]", "null")) or (addr and str(addr).strip() != "")
+    )
+    ownership_data_collected = (ownership_verified_vendors >= 2) or (len(relationships) > 0)
 
     data_completeness = _compute_data_completeness(tender, tender_bids, relationships)
 
@@ -332,10 +344,18 @@ def score_tender(tender_id: int, db: Session) -> Optional[RiskAssessment]:
             "reason": None if (winning_vendor_id and len(win_history) >= req_w["min_win_history"]) else req_w["description"],
         },
         "vendor_relation": {
-            "available": len(bidder_ids) >= req_r["min_tender_bids"],
-            "status": "available" if len(bidder_ids) >= req_r["min_tender_bids"] else "unavailable",
+            "available": len(bidder_ids) >= req_r["min_tender_bids"] and ownership_data_collected,
+            "status": "available" if (len(bidder_ids) >= req_r["min_tender_bids"] and ownership_data_collected) else "unavailable",
+            "ownership_verified": ownership_data_collected,
+            "ownership_verified_vendors": ownership_verified_vendors,
             "sample_count": len(relationships),
-            "reason": None if len(bidder_ids) >= req_r["min_tender_bids"] else req_r["description"],
+            "reason": (
+                None if (len(bidder_ids) >= req_r["min_tender_bids"] and ownership_data_collected)
+                else (
+                    req_r["description"] if len(bidder_ids) < req_r["min_tender_bids"]
+                    else "Insufficient ownership/director metadata for participating vendors."
+                )
+            ),
         },
         "bid_rotation": {
             "available": len(win_history) >= req_rot["min_win_history"] and winning_vendor_id is not None,

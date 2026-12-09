@@ -111,27 +111,39 @@ def compute_relational_features(
     if k < 2:
         return {f: 0.0 for f in RELATIONAL_FEATURES}
 
+    # Inverted index (prior_tender_id -> participating bidders) avoids O(V^2) scans
+    # when most bidder pairs share zero tenders.
+    shared_counts: Counter[tuple[Any, Any]] = Counter()
+    tender_to_bidders: dict[int, list[int]] = defaultdict(list)
+    for idx, u in enumerate(unique_bidders):
+        for tid in prior_bidder_tenders.get(u, ()):
+            tender_to_bidders[tid].append(idx)
+
+    for b_indices in tender_to_bidders.values():
+        m = len(b_indices)
+        if m < 2:
+            continue
+        for a_pos in range(m):
+            ia = b_indices[a_pos]
+            for b_pos in range(a_pos + 1, m):
+                ib = b_indices[b_pos]
+                pair = (ia, ib) if ia < ib else (ib, ia)
+                shared_counts[pair] += 1
+
     max_co_bids = 0
     max_jaccard = 0.0
-    co_bid_edges = 0
+    co_bid_edges = len(shared_counts)
     total_pairs = k * (k - 1) // 2
 
-    for i in range(k):
-        u = unique_bidders[i]
-        tu = prior_bidder_tenders.get(u, set())
-        for j in range(i + 1, k):
-            v = unique_bidders[j]
-            tv = prior_bidder_tenders.get(v, set())
-            if tu and tv:
-                inter = len(tu & tv)
-                if inter > 0:
-                    co_bid_edges += 1
-                    if inter > max_co_bids:
-                        max_co_bids = inter
-                    union = len(tu | tv)
-                    jacc = inter / union if union > 0 else 0.0
-                    if jacc > max_jaccard:
-                        max_jaccard = jacc
+    for (ia, ib), inter in shared_counts.items():
+        if inter > max_co_bids:
+            max_co_bids = inter
+        len_u = len(prior_bidder_tenders.get(unique_bidders[ia], ()))
+        len_v = len(prior_bidder_tenders.get(unique_bidders[ib], ()))
+        union = len_u + len_v - inter
+        jacc = inter / union if union > 0 else 0.0
+        if jacc > max_jaccard:
+            max_jaccard = jacc
 
     co_bidding_freq = min(max_co_bids / 5.0, 1.0)
     community_density = (co_bid_edges / total_pairs) if total_pairs > 0 else 0.0

@@ -37,6 +37,9 @@ class VendorSummary(BaseModel):
     flagged_ties_count: int = 0
     risk_category: str = "low"
     max_risk_score: float = 0.0
+    risk_rank: Optional[int] = None
+    ownership_verified: bool = False
+    ownership_status: str = "unverified"
     total_awarded_value: float = 0.0
     department_concentration: dict = {}
     model_config = {"from_attributes": True}
@@ -128,6 +131,13 @@ def _build_vendor_summary(v: Vendor, db: Session) -> VendorSummary:
         except Exception:
             dirs = [v.directors]
 
+    ownership_verified = bool(dirs or (v.address and v.address.strip()))
+    ownership_status = (
+        "verified_connected"
+        if ties > 0
+        else ("verified_independent" if ownership_verified else "unverified")
+    )
+
     return VendorSummary(
         id=v.id,
         name=v.name,
@@ -142,6 +152,8 @@ def _build_vendor_summary(v: Vendor, db: Session) -> VendorSummary:
         flagged_ties_count=ties,
         risk_category=_risk_cat_from_100(max_risk),
         max_risk_score=round(max_risk, 1),
+        ownership_verified=ownership_verified,
+        ownership_status=ownership_status,
         total_awarded_value=round(total_awarded_val, 2),
         department_concentration={
             "hhi": dept_hhi,
@@ -160,7 +172,14 @@ def list_vendors(
     current_user: TokenPayload = Depends(get_current_user),
 ):
     vendors = db.query(Vendor).order_by(Vendor.id.asc()).offset(skip).limit(limit).all()
-    return [_build_vendor_summary(v, db) for v in vendors]
+    summaries = [_build_vendor_summary(v, db) for v in vendors]
+    ranked = sorted(
+        summaries,
+        key=lambda x: (-x.max_risk_score, -x.flagged_ties_count, -x.win_rate, x.id),
+    )
+    for idx, item in enumerate(ranked, start=1):
+        item.risk_rank = idx
+    return summaries
 
 
 @router.get("/{vendor_id}", response_model=VendorSummary)
