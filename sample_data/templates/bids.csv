@@ -1,3 +1,0 @@
-tender_id,vendor_id,vendor_name,bid_amount,submission_date,is_winner,technical_score,financial_score
-TND-TPL-001,REG-FICT-001,Fictional Alpha Civil Corp,11650000,2025-02-20,True,89.0,86.0
-TND-TPL-001,REG-FICT-002,Fictional Beta Engineering Ltd,12400000,2025-02-21,False,82.5,78.0

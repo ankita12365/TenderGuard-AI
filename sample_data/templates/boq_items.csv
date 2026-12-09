@@ -1,7 +1,0 @@
-tender_id,vendor_id,item_code,item_description,quantity,unit,unit_price,benchmark_price,total_amount,currency
-TND-9001,V001,ITEM-001,Portland Cement,500,bag,385,380,192500,INR
-TND-9001,V001,ITEM-002,Structural Steel Rebar,2000,kg,67,65,134000,INR
-TND-9001,V001,ITEM-003,Earth Excavation,300,m3,460,450,138000,INR
-TND-9001,V002,ITEM-001,Portland Cement,500,bag,390,380,195000,INR
-TND-9001,V002,ITEM-002,Structural Steel Rebar,2000,kg,68,65,136000,INR
-TND-9001,V002,ITEM-003,Earth Excavation,300,m3,920,450,276000,INR

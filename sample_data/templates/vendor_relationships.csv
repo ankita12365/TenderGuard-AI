@@ -1,2 +1,0 @@
-vendor_a_id,vendor_b_id,relationship_type,confidence_score,first_observed,last_observed
-REG-FICT-001,REG-FICT-002,co_bid_history,0.45,2023-06-01,2025-02-21

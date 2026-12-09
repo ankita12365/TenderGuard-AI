@@ -55,6 +55,15 @@ export interface Bid {
   created_at?: string;
 }
 
+export interface BidHistoryItem {
+  date: string;
+  vendor_name: string;
+  bid_amount: number;
+  is_winner: boolean;
+  tender_id: number;
+  tender_title: string;
+}
+
 // ─── Vendor ───────────────────────────────────────────────────────────────────
 
 export interface Vendor {
@@ -658,4 +667,12 @@ export interface ModelHealthResponse {
 export interface ApiError {
   detail: string;
 }
+
+// ─── Component Props ──────────────────────────────────────────────────────────
+
+export interface TemporalBiddingChartProps {
+  data: BidHistoryItem[];
+  height?: number;
+}
+
 

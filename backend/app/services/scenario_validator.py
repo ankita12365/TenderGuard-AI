@@ -170,7 +170,22 @@ def run_single_scenario(scenario: dict[str, Any], demo_dir: Path | None = None) 
                     r for r, t in zip(assessments, tenders)
                     if t.title == target_title
                 ]
-                target_ra = matched[0] if matched else assessments[-1]
+                if not matched:
+                    # FAIL: Target tender not found - prevents testing wrong tender
+                    return {
+                        "file": filename,
+                        "passed": False,
+                        "severity_exact_match": False,
+                        "false_positive_passed": False,
+                        "expected_risk": expected_risk,
+                        "actual_risk": "target_not_found",
+                        "expected_signals": expected_signals,
+                        "actual_signals": [],
+                        "tenders_imported": len(tenders),
+                        "quarantined_rows": quarantined_rows,
+                        "error": f"Target tender '{target_title}' not found in imported tenders. Available: {[t.title for t in tenders]}",
+                    }
+                target_ra = matched[0]
             else:
                 # Single-tender workbooks -> assessments[0]; multi-tender chronological sequences -> assessments[-1]
                 target_ra = assessments[-1]

@@ -63,7 +63,7 @@ jobs:
 
       - name: Upload coverage report (if available)
         if: always()
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: pytest-results
           path: backend/htmlcov/

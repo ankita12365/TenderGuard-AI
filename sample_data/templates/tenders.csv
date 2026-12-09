@@ -1,2 +1,0 @@
-tender_id,title,department,estimated_value,currency,published_date,deadline,category,description,source_document_url,status
-TND-TPL-001,Fictional Regional Road Resurfacing,Ministry of Public Works,12000000,USD,2025-01-10,2025-02-28,construction,Asphalt resurfacing of 45km regional arterial road.,ref://TND-TPL-001,open
