@@ -246,34 +246,6 @@ TenderGuard-AI/
 
 ---
 
-## 🎨 Screenshots
-
-### Dashboard - Risk Analytics
-![Dashboard](https://via.placeholder.com/800x450.png?text=Dashboard+Screenshot)
-*Real-time risk analytics with 6 KPI cards, trend charts, and high-risk tender alerts*
-
-### Tender Risk Breakdown
-![Risk Breakdown](https://via.placeholder.com/800x450.png?text=Risk+Breakdown+Screenshot)
-*TreeSHAP feature contributions, factor breakdown, and counterfactual "what-if" analysis*
-
-### Collusion Network Graph
-![Network Graph](https://via.placeholder.com/800x450.png?text=Collusion+Network+Screenshot)
-*Interactive D3.js force-directed graph with community detection and temporal drift*
-
-### Review Queue - Case Management
-![Review Queue](https://via.placeholder.com/800x450.png?text=Review+Queue+Screenshot)
-*Human-in-the-loop triage with priority assignment, case notes, and decision tracking*
-
----
-
-## 🎥 Demo Video
-
-[![TenderGuard AI Demo](https://via.placeholder.com/800x450.png?text=Play+Demo+Video)](https://www.youtube.com/watch?v=placeholder)
-
-*5-minute walkthrough: document upload → risk scoring → explainability → collusion detection → audit trail*
-
----
-
 ## 📖 API Documentation
 
 All endpoints are mounted under `/api/v1` (see [Postman Collection](docs/TenderGuard_AI.postman_collection.json)):
@@ -356,9 +328,9 @@ See [SDG_MAPPING.md](docs/SDG_MAPPING.md) for detailed justification.
 
 | Name | Roll No. | Contributions |
 |------|----------|---------------|
+| **Ankita Chavan** | 12410611 | Frontend development (React/TypeScript), UI/UX design, component integration |
 | **Palak Chandak** | 12410828 | Backend architecture, API development, database optimization, security |
 | **Bhumika Chaure** | 12410667 | ML pipeline, feature engineering, model training, scenario validation |
-| **Ankita Chavan** | 12410611 | Frontend development (React/TypeScript), UI/UX design, component integration |
 | **Riddhi Chopda** | 12413115 | Graph analytics, detector algorithms, documentation, testing |
 
 **Guide**: Prof. Disha Wankhade (Department of Computer Engineering)
@@ -405,7 +377,7 @@ This is an academic project. For inquiries about collaboration or commercial use
 
 - **GitHub Repository**: https://github.com/ankita12365/TenderGuard-AI
 - **Issues**: https://github.com/ankita12365/TenderGuard-AI/issues
-- **Email**: ankita.chavan@vit.edu
+- **Email**: ankita.chavan24@vit.edu
 
 ---
 
